@@ -185,7 +185,7 @@ departs from it.
   over its REST API, listed and recalled all nine presets exactly and drew each as a still
   (no sound, so the sand lay evenly); no more than that. On Windows it
   has run only in win-lab's Arena (no GPU, no sound device), through the fleet's gate
-  (v0.1.1 and earlier; v0.1.2: WINDOWS_PENDING). No real capture device has fed it.
+  (v0.1.1 and earlier; v0.1.2: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded both plugins with every control as declared and listed and recalled all 9 presets exactly; the gate passed 13 checks and failed none (4 skipped)). No real capture device has fed it.
 - The first use of each Shape/Material pair in a process builds its mode table on the GL
   thread (84–245 ms on the GPU; later changes ~50 ms). Known, not fixed.
 - No OpenFX port and no Preset control; nine Arena-only presets (five source, four Over).

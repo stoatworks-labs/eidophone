@@ -365,7 +365,7 @@ peak.
   plugins load; all nine presets in Resolume's own menu (five and four) were listed and
   recalled exactly, and each was drawn as a still on a test picture. The stills had no sound,
   so the sand lay evenly strewn in each; nobody has watched v0.1.2 moving in Arena.
-- **v0.1.2 on Windows:** WINDOWS_PENDING.
+- **v0.1.2 on Windows:** Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded both plugins with every control as declared and listed and recalled all 9 presets exactly; the gate passed 13 checks and failed none (4 skipped).
 - It has never been in a show, and nothing was timed inside Resolume.
 
 ### Not established

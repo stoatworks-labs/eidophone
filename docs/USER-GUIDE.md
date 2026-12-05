@@ -39,7 +39,7 @@ Resolume: Resolume's bundled `Beat 001` music, 7.5 s in.*
 > drum loop on Resolume's own sound analysis (see
 > [Where the sound comes from](#where-the-sound-comes-from)). v0.1.2 has been loaded in Arena 7.29
 > on a Mac through its REST API, where every preset in Resolume's own menu was listed and
-> recalled exactly and drawn as a still; on Windows: WINDOWS_PENDING. It has **never been in a show** and **never
+> recalled exactly and drawn as a still; on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded both plugins with every control as declared and listed and recalled all 9 presets exactly; the gate passed 13 checks and failed none (4 skipped). It has **never been in a show** and **never
 > been driven by a real audio input**: every sound it has heard was fed to it from a file.
 > How a grain hops, how powder is carried and how much the plate is damped are **assumptions**,
 > not measurements. Try it on a spare layer before you put it in a show.
@@ -495,7 +495,7 @@ records the band and the frequency the plate is being driven at, such as "Resolu
 ## Known limits
 
 - **Run in Resolume only briefly**, in Arena 7.27.1 on Windows (software rendering, no sound
-  device; v0.1.1 and earlier; v0.1.2: WINDOWS_PENDING) and Arena 7.29.0 on a Mac (v0.1.2 only
+  device; v0.1.1 and earlier; v0.1.2: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded both plugins with every control as declared and listed and recalled all 9 presets exactly; the gate passed 13 checks and failed none (4 skipped)) and Arena 7.29.0 on a Mac (v0.1.2 only
   through Arena's REST API, its presets recalled and drawn as stills with no sound). Nothing is known yet about a whole show, how it performs in
   Resolume, or a real audio input: every sound it has heard was fed to it from a file, never
   captured.

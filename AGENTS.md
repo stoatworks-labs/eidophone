@@ -389,7 +389,7 @@ and full-field.
   running Arena into `presets/arena-schema.json`.
 - **In Arena 7.29 on the Mac** (2026-12-05), over its REST API: both loaded, every preset
   listed and recalled exactly, each drawn as a still on a test picture (no sound, so the sand
-  lay evenly). No more than that. Windows: WINDOWS_PENDING.
+  lay evenly). No more than that. Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded both plugins with every control as declared and listed and recalled all 9 presets exactly; the gate passed 13 checks and failed none (4 skipped).
 
 ## Would this hold on another rasteriser, at another raster?
 
@@ -590,7 +590,7 @@ grains. One GPU only (an M4 Max); a small GPU or the software renderer is anothe
   (llvmpipe, no sound device) passed the fleet's gate on the release workflow's DLLs (15
   passed, 0 failed, 4 skipped; v0.1.1's release zip the same, 2026-11-19); miniaudio's WASAPI
   backend has never opened a device, and the host-FFT fix has not been seen on Windows.
-  v0.1.2 on Windows: WINDOWS_PENDING.
+  v0.1.2 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded both plugins with every control as declared and listed and recalled all 9 presets exactly; the gate passed 13 checks and failed none (4 skipped).
 - **The first Shape/Material change stalls a frame** (84–245 ms on the GPU, once per pair per
   process; later ~50 ms): the mode table is built on the GL thread. Known, not fixed in
   v0.1.2; any fix must keep to the thread traps above.
