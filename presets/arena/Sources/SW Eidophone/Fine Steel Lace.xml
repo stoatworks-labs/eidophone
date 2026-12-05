@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<Preset name="Fine Steel Lace" uniqueId="ED01" className="SW Eidophone">
+  <versionInfo name="Resolume Arena" majorVersion="7" minorVersion="29" microVersion="0" revision="33052"/>
+  <VideoSource storage="0" name="VideoSource" type="GeneratorVideoSource">
+    <RenderPass name="SW Eidophone" type="FFGLGenerator" uniqueTypeId="ED01" uniqueId="7748773733206" baseType="Generator">
+      <Params name="Params">
+        <ParamChoice name="Shape" T="FLOAT" default="0" value="0" storeChoices="0"/>
+        <ParamRange name="Size" T="DOUBLE" default="0.7737056016921997" value="0.5114">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Thickness" T="DOUBLE" default="0.5228787660598755" value="0.2218">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamChoice name="Material" T="FLOAT" default="0" value="2" storeChoices="0"/>
+        <ParamRange name="Drive At" T="DOUBLE" default="0" value="0">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Damping" T="DOUBLE" default="0.45154500007629395" value="0.6505">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Gain" T="DOUBLE" default="0.7252475023269653" value="0.8418">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamChoice name="Grain" T="FLOAT" default="0" value="0" storeChoices="0"/>
+        <ParamRange name="Amount" T="DOUBLE" default="0.75" value="1">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Hop" T="DOUBLE" default="0.5" value="0.25">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Air" T="DOUBLE" default="0.20000000298023224" value="0.2">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Grain Size" T="DOUBLE" default="0.528320848941803" value="0.226">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+      </Params>
+      <FFGLPlugin name="FFGLPlugin" uniqueId="ED01"/>
+    </RenderPass>
+  </VideoSource>
+</Preset>

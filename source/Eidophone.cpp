@@ -1,5 +1,7 @@
 #include "Eidophone.h"
 
+#include "ArenaPresets.h"
+
 #include "Diag.h"
 #include "GLState.h"
 
@@ -79,6 +81,17 @@ std::shared_ptr< const modes::Table > EidophonePlugin::TableFor( Shape shape, do
 }
 
 //---------------------------------------------------------------------------
+namespace
+{
+// The preset installer's log line. It runs from InitGL, after diag::init();
+// init() again is idempotent (and mkdir(2), never a shell).
+[[maybe_unused]] void presetLog( const std::string& message )
+{
+	eido::diag::init();
+	eido::diag::info( message );
+}
+} // namespace
+
 EidophonePlugin::EidophonePlugin( bool effect ) :
 	isEffect( effect ),
 	hostOrder( HostOrder( effect ) )
@@ -146,11 +159,25 @@ EidophonePlugin::EidophonePlugin( bool effect ) :
 	}
 	for( FFUInt32 i = aboutHost; i < hostOrder.size(); ++i )
 		SetParamGroup( i, "About" );
+
+	// Nothing here may block, list devices or touch the disk: Arena 7.29
+	// deinitialises a plugin on another thread while it instantiates the next,
+	// and the SDK's instantiateGL reads its prototype again after this
+	// returns, so a slow constructor is overtaken and crashes Arena
+	// (EXC_BAD_ACCESS at 0x8, instantiateGL + 204, 2026-12-05). Nor start a
+	// thread: Arena's scan dlcloses the bundle straight after FF_INITIALISE /
+	// FF_DEINITIALISE (see Audio.cpp, g_devices). The device list and the
+	// bundled presets are both InitGL's, which runs after that last read.
 }
 
-void EidophonePlugin::refreshDeviceMenu()
+void EidophonePlugin::refreshDeviceMenu( bool fresh )
 {
-	audio.Refresh();
+	audio.Refresh( fresh );
+	pushDeviceMenu();
+}
+
+void EidophonePlugin::pushDeviceMenu()
+{
 	std::vector< std::string > names;
 	std::vector< float > values;
 	for( const DeviceSlot& slot : audio.Slots() )
@@ -195,7 +222,24 @@ void EidophonePlugin::uniform( const FFGLShader& shader, const char* name, float
 //---------------------------------------------------------------------------
 FFResult EidophonePlugin::InitGL( const FFGLViewportStruct* vp )
 {
+	//The host's bindings, put back however this returns (the quad and the
+	//shaders are built through ffglex, which leaves 0 bound).
+	ScopedGLState restore;
 	diag::init();
+
+	// Resolume's own preset menu: write the bundled presets into its preset
+	// folder. Once per process (the kit's call_once); nothing outside
+	// Resolume. Here, not in the constructor: instantiateGL calls InitGL after
+	// its last read of the SDK's prototype (see the constructor).
+#if !defined( __EMSCRIPTEN__ ) // the browser demo has no preset folder
+	stoatworks::arena_presets::installBundled( &presetLog );
+#endif
+
+	// The capture devices: the process's list, made here by its first InitGL
+	// (CoreAudio, 146 ms, once; on this thread, as no thread may outlive an
+	// unload), into this instance's menu.
+	refreshDeviceMenu( false );
+
 	diag::info( std::string( "GL vendor=" ) + glStringOrUnknown( GL_VENDOR ) + " renderer=" + glStringOrUnknown( GL_RENDERER )
 	            + " version=" + glStringOrUnknown( GL_VERSION ) + ( isEffect ? " (Over)" : " (source)" ) );
 
@@ -252,6 +296,22 @@ FFResult EidophonePlugin::InitGL( const FFGLViewportStruct* vp )
 		diag::error( "could not allocate the mode texture" );
 		DeInitGL();
 		return FF_FAIL;
+	}
+	//The governor's timer queries: core since GL 3.3, so every context this
+	//plugin compiles on has them, except an OpenGL ES one (the browser demo's
+	//WebGL2), which has no GL_TIME_ELAPSED and is not even asked: the
+	//governor stays off there.
+	{
+		const std::string version = glStringOrUnknown( GL_VERSION );
+		GLint bits = 0;
+		if( version.rfind( "OpenGL ES", 0 ) != 0 )
+			glGetQueryiv( GL_TIME_ELAPSED, GL_QUERY_COUNTER_BITS, &bits );
+		timersUsable = bits > 0;
+		if( timersUsable )
+			glGenQueries( kTimerQueries, timerQueries );
+		std::fill( std::begin( timerTexels ), std::end( timerTexels ), 0.0 );
+		nextTimer       = 0;
+		hostTimedFrames = 0;
 	}
 	uploaded = nullptr;
 	needPour = true;
@@ -447,6 +507,67 @@ void EidophonePlugin::drawFinal( const FFGLTextureStruct* input, const GLint* ho
 }
 
 //---------------------------------------------------------------------------
+void EidophonePlugin::collectTimings()
+{
+	if( !timersUsable )
+		return;
+	for( int i = 0; i < kTimerQueries; ++i )
+	{
+		if( timerTexels[ i ] <= 0.0 )
+			continue;
+		//The 32-bit reads, which OpenGL ES 3 has too (the browser demo links
+		//the same file): a reading over 4.29 s would not fit, and the cap
+		//keeps every timed frame far under that.
+		GLuint available = 0;
+		glGetQueryObjectuiv( timerQueries[ i ], GL_QUERY_RESULT_AVAILABLE, &available );
+		if( !available )
+			continue;
+		GLuint ns = 0;
+		glGetQueryObjectuiv( timerQueries[ i ], GL_QUERY_RESULT, &ns );
+		costReadings[ costNext ] = 1e-9 * static_cast< double >( ns ) / timerTexels[ i ];
+		costNext                 = ( costNext + 1 ) % kCostWindow;
+		costCount                = std::min( costCount + 1, kCostWindow );
+		timerTexels[ i ]         = 0.0;
+		double sorted[ kCostWindow ];
+		std::copy( costReadings, costReadings + costCount, sorted );
+		std::sort( sorted, sorted + costCount );
+		const bool wasCapped = SubstepCap() < shaders::kMaxSubsteps;
+		texelCost            = sorted[ costCount / 2 ];
+		const bool capped    = SubstepCap() < shaders::kMaxSubsteps;
+		if( capped != wasCapped )
+			diag::info( std::string( capped ? "substeps limited to " : "substeps no longer limited: " ) + std::to_string( SubstepCap() ) + " a frame (one costs "
+			            + std::to_string( 1000.0 * SubstepCost() ) + " ms of GPU time)" );
+	}
+}
+
+double EidophonePlugin::SubstepCost() const
+{
+	if( substepCostOverride >= 0.0 )
+		return substepCostOverride;
+	const int rows = ( AmountFromParam( params[ PT_AMOUNT ] ) + shaders::kStateSize - 1 ) / shaders::kStateSize;
+	return texelCost * rows * shaders::kStateSize;
+}
+
+int EidophonePlugin::SubstepCap() const
+{
+	if( substepBudget <= 0.0 )
+		return shaders::kMaxSubsteps;
+	const double cost = SubstepCost();
+	if( cost <= 0.0 )
+	{
+		//Unmeasured: one 60 fps frame's worth at the default Amount -- unless
+		//the host's own timer queries keep ours out, when there will never be
+		//a reading.
+		if( substepCostOverride >= 0.0 || !timersUsable || hostTimedFrames >= kTimerQueries )
+			return shaders::kMaxSubsteps;
+		const int rows = ( AmountFromParam( params[ PT_AMOUNT ] ) + shaders::kStateSize - 1 ) / shaders::kStateSize;
+		return std::clamp( static_cast< int >( kUnmeasuredTexels / ( static_cast< double >( rows ) * shaders::kStateSize ) ), 1, shaders::kMaxSubsteps );
+	}
+	const double allowed = std::floor( substepBudget / cost );
+	return allowed >= shaders::kMaxSubsteps ? shaders::kMaxSubsteps : std::max( 1, static_cast< int >( allowed ) );
+}
+
+//---------------------------------------------------------------------------
 void EidophonePlugin::UpdateClock()
 {
 	const double wallNow = wallSeconds();
@@ -511,6 +632,10 @@ FFResult EidophonePlugin::ProcessOpenGL( ProcessOpenGLStruct* pgl )
 	//---------------------------------------------------------------------
 	// Time.
 	//---------------------------------------------------------------------
+	//The process's device list, once it is in (or after another instance's
+	//Rescan): an atomic read on every other frame.
+	if( audio.Poll() )
+		pushDeviceMenu();
 	UpdateClock();
 	if( settledJump )
 	{
@@ -606,6 +731,9 @@ FFResult EidophonePlugin::ProcessOpenGL( ProcessOpenGLStruct* pgl )
 		substeps           = static_cast< int >( std::floor( total / shaders::kSubstep + 1e-6 ) );
 		substepClock       = std::max( 0.0, total - substeps * shaders::kSubstep );
 		substeps           = std::min( substeps, shaders::kMaxSubsteps );//the excess is lost (below 15 fps)
+		//And on a renderer too slow for them, below what the governor allows.
+		collectTimings();
+		substeps = std::min( substeps, SubstepCap() );
 	}
 
 	//---------------------------------------------------------------------
@@ -635,8 +763,30 @@ FFResult EidophonePlugin::ProcessOpenGL( ProcessOpenGLStruct* pgl )
 	const int rows    = ( frame.grains + shaders::kStateSize - 1 ) / shaders::kStateSize;
 	frame.substeps    = substeps;
 	frame.firstStep   = stepCounter;
+	//Timed only when a query is free and the host has no GL_TIME_ELAPSED of
+	//its own running (they cannot nest: ending ours would end the host's).
+	int timer = -1;
+	if( timersUsable && substeps > 0 && timerTexels[ nextTimer ] <= 0.0 )
+	{
+		GLint hostQuery = 0;
+		glGetQueryiv( GL_TIME_ELAPSED, GL_CURRENT_QUERY, &hostQuery );
+		if( hostQuery == 0 )
+		{
+			timer           = nextTimer;
+			hostTimedFrames = 0;
+			glBeginQuery( GL_TIME_ELAPSED, timerQueries[ timer ] );
+		}
+		else
+			hostTimedFrames = std::min( hostTimedFrames + 1, kTimerQueries );
+	}
 	for( int s = 0; s < substeps; ++s )
 		drawUpdate( rows, frame.grains );
+	if( timer >= 0 )
+	{
+		glEndQuery( GL_TIME_ELAPSED );
+		timerTexels[ timer ] = static_cast< double >( substeps ) * rows * shaders::kStateSize;
+		nextTimer            = ( nextTimer + 1 ) % kTimerQueries;
+	}
 	drawSplat( width, height, frame.grains );
 	drawFinal( input, hostViewport, pgl->HostFBO, width, height );
 	return FF_SUCCESS;
@@ -645,6 +795,7 @@ FFResult EidophonePlugin::ProcessOpenGL( ProcessOpenGLStruct* pgl )
 //---------------------------------------------------------------------------
 FFResult EidophonePlugin::DeInitGL()
 {
+	ScopedGLState restore;
 	uniformCache.clear();
 	fieldShader.FreeGLResources();
 	pourShader.FreeGLResources();
@@ -666,6 +817,11 @@ FFResult EidophonePlugin::DeInitGL()
 		glDeleteVertexArrays( 1, &emptyVAO );
 		emptyVAO = 0;
 	}
+	if( timerQueries[ 0 ] != 0 )
+		glDeleteQueries( kTimerQueries, timerQueries );
+	std::fill( std::begin( timerQueries ), std::end( timerQueries ), 0u );
+	std::fill( std::begin( timerTexels ), std::end( timerTexels ), 0.0 );
+	timersUsable = false;
 	uploaded = nullptr;
 	needPour = true;
 	return FF_SUCCESS;
@@ -715,6 +871,10 @@ FFResult EidophonePlugin::SetFloatParameter( unsigned int index, float value )
 	if( index >= hostOrder.size() )
 		return FF_FAIL;
 	const unsigned int id = hostOrder[ index ];
+	//The device list may have come in since the last frame (a clip that is
+	//not playing renders none): take it before a Device value is resolved.
+	if( audio.Poll() )
+		pushDeviceMenu();
 
 	// The About buttons open a browser and store nothing.
 	if( id >= PT_ABOUT_TEXT )
@@ -733,7 +893,7 @@ FFResult EidophonePlugin::SetFloatParameter( unsigned int index, float value )
 	{
 		const bool down = value >= 0.5f;
 		if( down && !rescanHeld )
-			refreshDeviceMenu();
+			refreshDeviceMenu( true );
 		rescanHeld = down;
 	}
 	if( id == PT_DEVICE )

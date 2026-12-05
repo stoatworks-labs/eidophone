@@ -1,0 +1,183 @@
+{
+  "SW Eidophone": {
+    "kind": "source",
+    "uid": "ED01",
+    "keep": [
+      "Device",
+      "Audio",
+      "Clarity",
+      "Bin Law",
+      "View"
+    ],
+    "presets": [
+      {
+        "name": "Brass Disc",
+        "params": {
+          "Shape": "Circle",
+          "Size": 0.6131,
+          "Thickness": 0.5229,
+          "Material": "Brass",
+          "Drive At": 0.0,
+          "Damping": 0.5396,
+          "Gain": 0.7762,
+          "Grain": "Sand",
+          "Amount": 0.875,
+          "Hop": 0.5,
+          "Air": 0.2,
+          "Grain Size": 0.421
+        }
+      },
+      {
+        "name": "Lycopodium Heaps",
+        "params": {
+          "Shape": "Square",
+          "Size": 0.7737,
+          "Thickness": 0.5229,
+          "Material": "Aluminium",
+          "Drive At": 0.0,
+          "Damping": 0.4515,
+          "Gain": 0.6327,
+          "Grain": "Powder",
+          "Amount": 0.75,
+          "Hop": 0.5,
+          "Air": 0.5,
+          "Grain Size": 0.6667
+        }
+      },
+      {
+        "name": "Fine Steel Lace",
+        "params": {
+          "Shape": "Square",
+          "Size": 0.5114,
+          "Thickness": 0.2218,
+          "Material": "Steel",
+          "Drive At": 0.0,
+          "Damping": 0.6505,
+          "Gain": 0.8418,
+          "Grain": "Sand",
+          "Amount": 1.0,
+          "Hop": 0.25,
+          "Air": 0.2,
+          "Grain Size": 0.226
+        }
+      },
+      {
+        "name": "Off-Centre Drive",
+        "params": {
+          "Shape": "Square",
+          "Size": 0.7737,
+          "Thickness": 0.5229,
+          "Material": "Aluminium",
+          "Drive At": 0.5,
+          "Damping": 0.3495,
+          "Gain": 0.7252,
+          "Grain": "Both",
+          "Amount": 0.875,
+          "Hop": 0.5,
+          "Air": 0.2,
+          "Grain Size": 0.5283
+        }
+      },
+      {
+        "name": "Restless Sand",
+        "params": {
+          "Shape": "Square",
+          "Size": 0.6131,
+          "Thickness": 0.5229,
+          "Material": "Aluminium",
+          "Drive At": 0.0,
+          "Damping": 0.2386,
+          "Gain": 0.9343,
+          "Grain": "Sand",
+          "Amount": 0.75,
+          "Hop": 0.75,
+          "Air": 0.2,
+          "Grain Size": 0.5283
+        }
+      }
+    ]
+  },
+  "SW Eido Over": {
+    "kind": "effect",
+    "uid": "ED02",
+    "keep": [
+      "Device",
+      "Audio",
+      "Clarity",
+      "Bin Law",
+      "View",
+      "Mix",
+      "Opacity"
+    ],
+    "presets": [
+      {
+        "name": "Sand on the Clip",
+        "params": {
+          "Shape": "Square",
+          "Size": 0.7737,
+          "Thickness": 0.5229,
+          "Material": "Aluminium",
+          "Drive At": 0.0,
+          "Damping": 0.4515,
+          "Gain": 0.7252,
+          "Grain": "Sand",
+          "Amount": 0.875,
+          "Hop": 0.5,
+          "Air": 0.2,
+          "Grain Size": 0.6667
+        }
+      },
+      {
+        "name": "Gold Dust",
+        "params": {
+          "Shape": "Circle",
+          "Size": 0.7737,
+          "Thickness": 0.5229,
+          "Material": "Aluminium",
+          "Drive At": 0.0,
+          "Damping": 0.4515,
+          "Gain": 0.6327,
+          "Grain": "Powder",
+          "Amount": 0.75,
+          "Hop": 0.5,
+          "Air": 0.5,
+          "Grain Size": 0.774
+        }
+      },
+      {
+        "name": "Steel Lace",
+        "params": {
+          "Shape": "Square",
+          "Size": 0.5114,
+          "Thickness": 0.2218,
+          "Material": "Steel",
+          "Drive At": 0.0,
+          "Damping": 0.6505,
+          "Gain": 0.8418,
+          "Grain": "Sand",
+          "Amount": 1.0,
+          "Hop": 0.25,
+          "Air": 0.2,
+          "Grain Size": 0.3333
+        }
+      },
+      {
+        "name": "Restless Brass",
+        "params": {
+          "Shape": "Circle",
+          "Size": 0.6131,
+          "Thickness": 0.5229,
+          "Material": "Brass",
+          "Drive At": 0.0,
+          "Damping": 0.2386,
+          "Gain": 0.9343,
+          "Grain": "Both",
+          "Amount": 0.875,
+          "Hop": 0.75,
+          "Air": 0.2,
+          "Grain Size": 0.5283
+        }
+      }
+    ]
+  }
+}

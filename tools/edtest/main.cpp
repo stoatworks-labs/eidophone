@@ -24,8 +24,10 @@
     EDTEST_RENDERER=software asks for Apple's software renderer by id.
 */
 
+#include "ArenaPresets.h"
 #include "Audio.h"
 #include "Controls.h"
+#include "Diag.h"
 #include "Eidophone.h"
 #include "Modes.h"
 #include "Plate.h"
@@ -36,6 +38,9 @@
 #include <OpenGL/OpenGL.h>
 #include <OpenGL/gl3.h>
 #include <zlib.h>
+#include <sys/stat.h>
+#include <dlfcn.h>
+#include <mach-o/dyld.h>
 
 #include <algorithm>
 #include <atomic>
@@ -48,6 +53,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <initializer_list>
@@ -390,6 +396,8 @@ struct Script
 	std::string slowName   = "Slow Interface";///< takes openDelay to open
 	double openDelay       = 0.3;
 	std::atomic< int > opens { 0 };
+	std::atomic< int > enumerations { 0 };
+	double enumerateDelay = 0.0;///< what a list costs (CoreAudio's: 25-40 ms, 146 ms for a process's first)
 };
 Script g_script;
 
@@ -428,6 +436,9 @@ public:
 	void close() noexcept override {}
 	std::vector< earshot::DeviceInfo > enumerate() noexcept override
 	{
+		++g_script.enumerations;
+		if( g_script.enumerateDelay > 0.0 )
+			std::this_thread::sleep_for( std::chrono::microseconds( static_cast< int >( g_script.enumerateDelay * 1e6 ) ) );
 		std::lock_guard< std::mutex > guard( g_script.lock );
 		std::vector< earshot::DeviceInfo > list;
 		for( const std::string& name : g_script.present )
@@ -561,6 +572,10 @@ struct Feeder
 //---------------------------------------------------------------------------
 // A rig: the real plugin, a float output framebuffer, a synthetic clock.
 //---------------------------------------------------------------------------
+/// --repeat N: every frame drawn N times at the same host time, as Resolume
+/// draws each instant for its preview, output and thumbnails.
+int g_repeat = 1;
+
 struct Rig
 {
 	EidophonePlugin plugin;
@@ -569,6 +584,7 @@ struct Rig
 	GLuint sourceTexture = 0, outputTexture = 0, outputFBO = 0;
 	int frame  = 0;
 	double fps = 60.0;
+	int repeats = g_repeat;///< draws per frame, all at the frame's host time
 	std::function< void( int ) > beforeFrame;
 
 	ProcessOpenGLStruct process    = {};
@@ -638,6 +654,14 @@ struct Rig
 			return false;
 		}
 		plugin.SetClockScaleForTest( 1.0 );
+		//The substep governor off: its cap hangs on GPU timings (the first
+		//frames run under the unmeasured cap until a timer query comes back,
+		//a GPU-load-dependent number of them), so with it on no two runs of
+		//a check, or of --pipe for crosscheck.py, need agree; on the software
+		//renderer it would hold every frame to one substep (18 ms each). The
+		//page never caps (WebGL has no timer queries). --governor and
+		//--worstframe turn it back on.
+		plugin.SetSubstepBudgetForTest( 0.0 );
 		return attach( w, h, picture );
 	}
 
@@ -671,17 +695,20 @@ struct Rig
 		{
 			if( beforeFrame )
 				beforeFrame( frame );
-			plugin.SetTime( Seconds( frame ) );
-			++frame;
-			glBindFramebuffer( GL_FRAMEBUFFER, outputFBO );
-			glViewport( 0, 0, width, height );
-			glClearColor( 0.0f, 0.0f, 0.0f, 0.0f );
-			glClear( GL_COLOR_BUFFER_BIT );
-			if( plugin.ProcessOpenGL( &process ) != FF_SUCCESS )
+			for( int r = 0; r < std::max( repeats, 1 ); ++r )
 			{
-				std::fprintf( stderr, "ProcessOpenGL failed\n" );
-				return false;
+				plugin.SetTime( Seconds( frame ) );
+				glBindFramebuffer( GL_FRAMEBUFFER, outputFBO );
+				glViewport( 0, 0, width, height );
+				glClearColor( 0.0f, 0.0f, 0.0f, 0.0f );
+				glClear( GL_COLOR_BUFFER_BIT );
+				if( plugin.ProcessOpenGL( &process ) != FF_SUCCESS )
+				{
+					std::fprintf( stderr, "ProcessOpenGL failed\n" );
+					return false;
+				}
 			}
+			++frame;
 		}
 		return true;
 	}
@@ -1110,7 +1137,8 @@ int main( int argc, char** argv )
 			             "  --list            every parameter and its default\n"
 			             "  --pipe            raw RGBA frames in on stdin, out on stdout\n"
 			             "  --film N          N frames, raw RGBA on stdout\n"
-			             "  --script PATH     cues for --pipe/--film: 'frame Name value'\n\n"
+			             "  --script PATH     cues for --pipe/--film: 'frame Name value'\n"
+			             "  --repeat N        draw every frame N times at the same host time (Resolume's preview, output, thumbnails)\n\n"
 			             "  checks: see tools/verify.sh;  --negative   --bench\n"
 			             "  --offline         the checks and negative controls that need no GL context (CI)\n" );
 			return 0;
@@ -1159,6 +1187,8 @@ int main( int argc, char** argv )
 			scriptPath = argv[ ++i ];
 		else if( argument == "--list" )
 			mode = "list";
+		else if( argument == "--repeat" && hasNext )
+			g_repeat = std::max( 1, std::atoi( argv[ ++i ] ) );
 		else if( argument == "--size" && hasNext )
 		{
 			const std::string value = argv[ ++i ];

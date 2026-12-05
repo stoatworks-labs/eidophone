@@ -53,6 +53,16 @@ class CaptureBackend;
     device is remembered by name. `Select` acts only when the value changes,
     so the first frame never calls selectDevice( "" ), which would end a
     feed() (woofer's trap).
+
+    **The list** is the process's, made by the first InitGL (CoreAudio takes
+    146 ms, and Arena's instantiateGL race needs a constructor of
+    microseconds), on the calling thread: no thread may be left running when
+    Arena's scan dlcloses the bundle. An instance made before it (the scan's
+    prototype, the first) shows the host FFT and System default, and takes
+    the list in at its next frame or parameter (Poll). A device value set
+    before then is held on the host FFT, then opened by name or reported
+    Missing. Rescan lists on the spot. earshot's Engine is made at first
+    use, not in the constructor.
 */
 namespace eido
 {
@@ -117,7 +127,8 @@ class AudioInput
 {
 public:
 	/// Harness: every AudioInput constructed afterwards uses this backend (a
-	/// scripted device) instead of miniaudio and lists its devices.
+	/// scripted device) instead of miniaudio and lists its devices (the
+	/// process's list is forgotten, so the next constructor lists again).
 	static void SetBackendFactoryForTest( BackendFactory factory );
 	/// Harness: the label the menu shows for element 0.
 	static const char* HostLabel();
@@ -125,9 +136,22 @@ public:
 	AudioInput();
 	~AudioInput();
 
-	/// Enumerate again (constructor and Rescan). Never per frame. If the
-	/// applied value now names a listed device, it is selected by name.
-	void Refresh();
+	/// Fill the menu: from the OS's list, asked now, when `fresh` (Rescan),
+	/// else from the process's, which is listed now if there is none yet (the
+	/// first InitGL). Both block while the OS lists: never from a constructor,
+	/// never per frame.
+	/// If the applied value now names a listed device, it is selected by name.
+	void Refresh( bool fresh = true );
+	/// Once per frame (and per parameter): if a newer list than this menu's
+	/// was published (the process's first, by another instance's InitGL, or
+	/// another instance's Rescan), refill the menu from it and return true (the plugin
+	/// then hands the host the new elements). An atomic read otherwise.
+	bool Poll();
+	/// Whether the menu holds a list (false until the process's first is in).
+	bool Listed() const
+	{
+		return menuListed;
+	}
 	const std::vector< DeviceSlot >& Slots() const
 	{
 		return slots;
@@ -155,7 +179,7 @@ public:
 	earshot::CaptureState State() const;
 	earshot::Engine& Engine()
 	{
-		return *engine;
+		return eng();
 	}
 
 	/// Harness: audio as if from a device, without one (earshot's feed()).
@@ -164,8 +188,23 @@ public:
 	int hooks = 0;///< AudioHook bits (harness only)
 
 private:
+	/// List the OS's devices into the process's list if none is there yet.
+	/// Blocks; on the calling thread (there are no threads: see Audio.cpp).
+	static void EnsureListed();
+	/// The process's list, if there is one yet, and its generation.
+	static bool CachedDevices( std::vector< earshot::DeviceInfo >& devices, uint32_t& generation );
+	static std::string missingName( float value );
+	/// The menu from the process's list as it stands (no OS call); `log`
+	/// false in the constructor, which must not touch the disk.
+	void fill( bool log );
+
+	/// earshot, made at its first use (the first frame, Select, host rate or
+	/// feed), never in the constructor: 0.3 ms of allocation, and every
+	/// microsecond there is inside Arena's race (see Audio.cpp, g_devices).
+	earshot::Engine& eng() const;
+
 	earshot::Config wanted;///< what earshot is given: construction, Clarity and the host's rate all edit this one
-	std::unique_ptr< earshot::Engine > engine;
+	mutable std::unique_ptr< earshot::Engine > engine;
 	std::vector< DeviceSlot > slots;
 	std::map< float, std::string > seen;///< every key met in this process, and its name
 	float applied = 0.0f;
@@ -180,6 +219,9 @@ private:
 	double heldSince      = 0.0;
 	int loggedBin         = -1;///< the last held note the log was told of
 	uint32_t generation   = 0;
+	uint32_t menuGeneration = 0;///< the process list's generation the menu was filled from
+	bool menuListed       = false;///< the menu holds a list, not just the host FFT and System default
+	bool pendingKey       = false;///< a device key chosen before any list: resolved by fill()
 	earshot::CaptureState lastState = earshot::CaptureState::Closed;
 };
 

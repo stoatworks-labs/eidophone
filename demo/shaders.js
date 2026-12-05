@@ -296,7 +296,8 @@ void main()
 	float covP   = ( 1.0 - exp( -dens.y ) ) * mask;
 	float shadow = 1.0 - exp( -( shade.x + 0.5 * shade.y ) );
 
-	//The plate's surface, premultiplied: the material lit from above, or the clip.
+	//The plate's surface, premultiplied: the material lit from above, or the
+	//clip, which an effect is handed premultiplied already (Resolume's rule).
 	vec3 surface;
 	float surfaceA;
 	if( IsOver == 1 )
@@ -313,7 +314,7 @@ void main()
 		surface *= mix( 0.3, 1.0, clamp( stem + 0.5, 0.0, 1.0 ) );
 		surfaceA = mask;
 	}
-	vec3 C  = surface * ( 1.0 - 0.45 * shadow ) * surfaceA;
+	vec3 C  = surface * ( 1.0 - 0.45 * shadow ) * mask;
 	float A = surfaceA;
 	C = C * ( 1.0 - covS ) + kSand * covS;
 	A = A * ( 1.0 - covS ) + covS;
@@ -330,12 +331,13 @@ void main()
 
 	if( IsOver == 0 )
 	{
-		fragColour = vec4( C, 1.0 );//over black, opaque
+		fragColour = vec4( C, 1.0 );//over black, opaque (a source is read as straight alpha)
 		return;
 	}
-	vec3 rgb    = A > 0.0 ? C / A : vec3( 0.0 );
+	//Premultiplied out, as an effect's output is read: the clip's own pixels
+	//where no grain lies, and nothing added into transparency but the grains.
 	float alpha = hooked( kHookAlphaThrough ) ? src.a : A;
-	fragColour  = mix( src, vec4( rgb, alpha ), MixAmount );
+	fragColour  = mix( src, vec4( C, alpha ), MixAmount );
 }
 `;
 

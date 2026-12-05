@@ -1,0 +1,282 @@
+{
+  "SW Eidophone": {
+    "uid": "ED01",
+    "kind": "source",
+    "harvested_from": "Arena 7.29.0",
+    "params": [
+      {
+        "name": "Shape",
+        "type": "choice",
+        "options": [
+          "Square",
+          "Circle"
+        ],
+        "default": "Square",
+        "values": [
+          0.0,
+          1.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Size",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.7737056016921997
+      },
+      {
+        "name": "Thickness",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.5228787660598755
+      },
+      {
+        "name": "Material",
+        "type": "choice",
+        "options": [
+          "Aluminium",
+          "Brass",
+          "Steel"
+        ],
+        "default": "Aluminium",
+        "values": [
+          0.0,
+          1.0,
+          2.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Drive At",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.0
+      },
+      {
+        "name": "Damping",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.45154500007629395
+      },
+      {
+        "name": "Device",
+        "type": "kept"
+      },
+      {
+        "name": "Gain",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.7252475023269653
+      },
+      {
+        "name": "Clarity",
+        "type": "kept"
+      },
+      {
+        "name": "Bin Law",
+        "type": "kept"
+      },
+      {
+        "name": "Audio",
+        "type": "kept"
+      },
+      {
+        "name": "Grain",
+        "type": "choice",
+        "options": [
+          "Sand",
+          "Powder",
+          "Both"
+        ],
+        "default": "Sand",
+        "values": [
+          0.0,
+          1.0,
+          2.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Amount",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.75
+      },
+      {
+        "name": "Hop",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.5
+      },
+      {
+        "name": "Air",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.20000000298023224
+      },
+      {
+        "name": "View",
+        "type": "kept"
+      },
+      {
+        "name": "Grain Size",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.528320848941803
+      }
+    ]
+  },
+  "SW Eido Over": {
+    "uid": "ED02",
+    "kind": "effect",
+    "harvested_from": "Arena 7.29.0",
+    "params": [
+      {
+        "name": "Opacity",
+        "type": "kept"
+      },
+      {
+        "name": "Shape",
+        "type": "choice",
+        "options": [
+          "Square",
+          "Circle"
+        ],
+        "default": "Square",
+        "values": [
+          0.0,
+          1.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Size",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.7737056016921997
+      },
+      {
+        "name": "Thickness",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.5228787660598755
+      },
+      {
+        "name": "Material",
+        "type": "choice",
+        "options": [
+          "Aluminium",
+          "Brass",
+          "Steel"
+        ],
+        "default": "Aluminium",
+        "values": [
+          0.0,
+          1.0,
+          2.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Drive At",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.0
+      },
+      {
+        "name": "Damping",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.45154500007629395
+      },
+      {
+        "name": "Device",
+        "type": "kept"
+      },
+      {
+        "name": "Gain",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.7252475023269653
+      },
+      {
+        "name": "Clarity",
+        "type": "kept"
+      },
+      {
+        "name": "Bin Law",
+        "type": "kept"
+      },
+      {
+        "name": "Audio",
+        "type": "kept"
+      },
+      {
+        "name": "Grain",
+        "type": "choice",
+        "options": [
+          "Sand",
+          "Powder",
+          "Both"
+        ],
+        "default": "Sand",
+        "values": [
+          0.0,
+          1.0,
+          2.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Amount",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.75
+      },
+      {
+        "name": "Hop",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.5
+      },
+      {
+        "name": "Air",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.20000000298023224
+      },
+      {
+        "name": "View",
+        "type": "kept"
+      },
+      {
+        "name": "Grain Size",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.528320848941803
+      },
+      {
+        "name": "Mix",
+        "type": "kept"
+      }
+    ]
+  }
+}

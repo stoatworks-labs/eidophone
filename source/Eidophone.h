@@ -116,6 +116,21 @@ public:
 	{
 		forcedSubsteps = n;
 	}
+	/// The substep governor's GPU budget, seconds a frame (0: off), and a
+	/// per-substep cost to use instead of the measured one (< 0: measure).
+	void SetSubstepBudgetForTest( double seconds )
+	{
+		substepBudget = seconds;
+	}
+	void SetSubstepCostForTest( double seconds )
+	{
+		substepCostOverride = seconds;
+	}
+	/// The governor's estimate of one substep's GPU time at Amount's grains
+	/// now, s (0 until measured).
+	double SubstepCost() const;
+	/// The most substeps the governor allows a frame at Amount's grains now.
+	int SubstepCap() const;
 	/// Pour again on the next frame.
 	void PourForTest()
 	{
@@ -124,6 +139,12 @@ public:
 	AudioInput& Audio()
 	{
 		return audio;
+	}
+	/// Harness: what InitGL does to the menu, without GL: the process's list
+	/// (made now if there is none yet) into this instance's menu.
+	void TakeDeviceListForTest()
+	{
+		refreshDeviceMenu( false );
 	}
 	const Plate& PlateState() const
 	{
@@ -171,7 +192,9 @@ private:
 	void drawUpdate( int rows, int count );
 	void drawSplat( int width, int height, int count );
 	void drawFinal( const FFGLTextureStruct* input, const GLint* hostViewport, GLuint hostFBO, int width, int height );
-	void refreshDeviceMenu();
+	void refreshDeviceMenu( bool fresh );
+	void pushDeviceMenu();
+	void collectTimings();
 
 	GLint where( const ffglex::FFGLShader& shader, const char* name );
 	void uniform( const ffglex::FFGLShader& shader, const char* name, int v );
@@ -205,6 +228,34 @@ private:
 	TestDrive testDrive;
 	int forcedSubsteps = -1;
 	double substepClock = 0.0;
+
+	/// The substep governor. The grains walk in 1/480 s substeps, as many as
+	/// the frame's dt holds (up to 32), so a renderer on which one substep
+	/// costs more than 1/480 s of GPU time feeds itself: slower frames, more
+	/// substeps, slower frames, until every frame runs 32 (Apple's software
+	/// renderer: 18 ms a substep at 65,536 grains, 0.7 s a frame; 2.4 s at
+	/// 262,144). GL_TIME_ELAPSED around the substeps, read back only once the
+	/// result is available (never waited for), gives the cost per grain
+	/// texel per substep; a frame runs at most the budget's worth of them at
+	/// Amount's grains, never fewer than one, and until a reading exists at
+	/// most kUnmeasuredTexels' worth (8 substeps at the default 65,536 grains,
+	/// one 60 fps frame's; 2 at 262,144). The estimate is the median of the last three
+	/// readings, so one slow frame on a real GPU cannot throttle it. On any
+	/// GPU that keeps up (a substep under 2 ms) the cap is above what 60 fps
+	/// asks for, and nothing changes.
+	static constexpr int kTimerQueries  = 4;
+	static constexpr int kCostWindow    = 3;
+	static constexpr double kUnmeasuredTexels = 8.0 * 65536.0;
+	GLuint timerQueries[ kTimerQueries ] = {};
+	double timerTexels[ kTimerQueries ]  = {};///< > 0: in flight, for that many texel-substeps
+	int nextTimer     = 0;
+	bool timersUsable = false;
+	int hostTimedFrames = 0;///< frames in a row the host's own GL_TIME_ELAPSED kept ours out
+	double costReadings[ kCostWindow ] = {};///< s per texel-substep
+	int costCount = 0, costNext = 0;
+	double texelCost           = 0.0;///< the median of the readings
+	double substepBudget       = 1.0 / 60.0;
+	double substepCostOverride = -1.0;
 	uint32_t stepCounter = 0;
 	uint32_t pourSeed    = 0;
 	int lastGrain = -1, lastShape = -1;

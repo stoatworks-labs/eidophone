@@ -35,6 +35,11 @@ struct SavedGLState
 	GLint vertexArray;
 	GLint arrayBuffer;
 	GLint activeTexture;
+	GLint program;
+	/// The 2D and 2D-array textures on the units the passes bind (0-2).
+	static constexpr int kUnits = 3;
+	GLint texture2D[ kUnits ];
+	GLint textureArray[ kUnits ];
 	GLboolean colourMask[ 4 ];
 
 	void Capture()
@@ -62,6 +67,16 @@ struct SavedGLState
 		glGetIntegerv( GL_VERTEX_ARRAY_BINDING, &vertexArray );
 		glGetIntegerv( GL_ARRAY_BUFFER_BINDING, &arrayBuffer );
 		glGetIntegerv( GL_ACTIVE_TEXTURE, &activeTexture );
+		//A host may keep its own program and textures bound across plugin
+		//calls; the passes end on program 0 and units cleared to 0.
+		glGetIntegerv( GL_CURRENT_PROGRAM, &program );
+		for( int unit = 0; unit < kUnits; ++unit )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + unit ) );
+			glGetIntegerv( GL_TEXTURE_BINDING_2D, &texture2D[ unit ] );
+			glGetIntegerv( GL_TEXTURE_BINDING_2D_ARRAY, &textureArray[ unit ] );
+		}
+		glActiveTexture( static_cast< GLenum >( activeTexture ) );
 		//The count pass turns colour writes off; a host that found them off
 		//would draw nothing after us.
 		glGetBooleanv( GL_COLOR_WRITEMASK, colourMask );
@@ -90,12 +105,23 @@ struct SavedGLState
 		//across plugin calls would otherwise find it gone.
 		glBindVertexArray( static_cast< GLuint >( vertexArray ) );
 		glBindBuffer( GL_ARRAY_BUFFER, static_cast< GLuint >( arrayBuffer ) );
+		glUseProgram( static_cast< GLuint >( program ) );
+		for( int unit = 0; unit < kUnits; ++unit )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + unit ) );
+			glBindTexture( GL_TEXTURE_2D, static_cast< GLuint >( texture2D[ unit ] ) );
+			glBindTexture( GL_TEXTURE_2D_ARRAY, static_cast< GLuint >( textureArray[ unit ] ) );
+		}
 		glActiveTexture( static_cast< GLenum >( activeTexture ) );
 		glColorMask( colourMask[ 0 ], colourMask[ 1 ], colourMask[ 2 ], colourMask[ 3 ] );
 	}
 };
 
 /// Capture on the way in, restore on the way out, whichever way out it is.
+/// ProcessOpenGL, and InitGL and DeInitGL too: building the quad through
+/// ffglex leaves the vertex array and the array buffer at 0, and a host that
+/// keeps its own bound would find them gone (wetplate, toner and fax all
+/// leaked exactly that from InitGL; edtest --initstate).
 struct ScopedGLState
 {
 	SavedGLState saved;

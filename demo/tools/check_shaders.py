@@ -154,7 +154,9 @@ HEADER = """// GENERATED from source/Shaders.cpp by demo/tools/check_shaders.py 
 
 MANIFEST = os.path.join("demo", "wasm", "inputs.sha256")
 OUTPUTS = ("demo/eidophone-core.js", "demo/eidophone-core.wasm")
-REGISTRATION = ("SourcePlugin.cpp", "EffectPlugin.cpp")
+# The two registrations, and the Arena preset installer, which build-wasm.sh
+# leaves out (the page has no preset folder; Eidophone.cpp skips the call).
+REGISTRATION = ("SourcePlugin.cpp", "EffectPlugin.cpp", "ArenaPresets.cpp")
 # earshot's device backend, which build-wasm.sh leaves out (EARSHOT_CAPTURE=OFF).
 NOT_COMPILED = ("Miniaudio.cpp", "MiniaudioImpl.cpp")
 

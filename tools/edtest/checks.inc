@@ -592,6 +592,7 @@ int runAudio( const Perturb& perturb )
 	{
 		AudioInput audio;
 		audio.hooks = perturb.hooks;
+		audio.Refresh( false );//the process's list, as the first InitGL makes it
 		const auto& slots = audio.Slots();
 		bool layout = slots.size() == static_cast< size_t >( kDeviceElements ) && slots[ 0 ].label == AudioInput::HostLabel() && slots[ 0 ].value == 0.0f
 		              && slots[ 1 ].name == earshot::kDefaultDevice && slots[ 1 ].value == earshot::deviceKey( earshot::kDefaultDevice );
@@ -2022,6 +2023,54 @@ int runAlpha( const Perturb& perturb )
 			Check( worstClear < 1e-5 && clear > 0, fmt( "%dx%d: %d pixels with no grain and no shadow: the clip's colour within %.1e", raster.w, raster.h, clear,
 			                                           worstClear ) );
 		}
+		//Resolume hands an effect its clip PREMULTIPLIED and reads its output
+		//so. A keyed clip at half alpha and a fully transparent one: every
+		//pixel out is the premultiplied over() of the grains on the clip, mixed
+		//by Mix -- never a colour brighter than its alpha (v0.1.1 un-premultiplied
+		//on the way out, so sand over transparency read as kSand / coverage).
+		for( float clipAlpha : { 0.5f, 0.0f } )
+		{
+			const Floats keyed = flatCard( raster.w, raster.h, 0.4f * clipAlpha, 0.2f * clipAlpha, 0.1f * clipAlpha, clipAlpha );
+			Rig rig( true );
+			if( !startRig( rig, raster.w, raster.h, perturb, &keyed ) )
+				return 1;
+			rig.Set( PT_GRAIN, static_cast< float >( Grain::Both ) );
+			rig.Set( PT_GRAIN_SIZE, ParamFromGrainSize( 2.5 ) );
+			const double sand[ 3 ] = { 0.93, 0.89, 0.80 }, powder[ 3 ] = { 0.96, 0.80, 0.22 };
+			double worst = 0.0;
+			int overbright = 0, covered = 0;
+			for( float mix : { 0.4f, 1.0f } )
+			{
+				rig.Set( PT_MIX, mix );
+				if( !rig.Render( 2 ) )
+					return 1;
+				const Floats out = rig.Output(), dens = rig.Density();
+				for( int y = 0; y < raster.h; ++y )
+					for( int x = 0; x < raster.w; ++x )
+					{
+						const size_t i = ( static_cast< size_t >( y ) * raster.w + x ) * 4;
+						const int bx = std::clamp( x - 1, 0, raster.w - 1 ), by = std::clamp( y + 1, 0, raster.h - 1 );
+						const size_t behind = ( static_cast< size_t >( by ) * raster.w + bx ) * 4;
+						const double cs = 1.0 - std::exp( -static_cast< double >( dens[ i ] ) ), cp = 1.0 - std::exp( -static_cast< double >( dens[ i + 1 ] ) );
+						const double shadow = 1.0 - std::exp( -( static_cast< double >( dens[ behind ] ) + 0.5 * dens[ behind + 1 ] ) );
+						covered += cs + cp > 0.5;
+						double A = keyed[ i + 3 ];
+						A = ( A * ( 1.0 - cs ) + cs ) * ( 1.0 - cp ) + cp;
+						worst = std::max( worst, std::fabs( out[ i + 3 ] - ( keyed[ i + 3 ] + ( A - keyed[ i + 3 ] ) * mix ) ) );
+						for( int c = 0; c < 3; ++c )
+						{
+							double C = keyed[ i + c ] * ( 1.0 - 0.45 * shadow );
+							C = ( C * ( 1.0 - cs ) + sand[ c ] * cs ) * ( 1.0 - cp ) + powder[ c ] * cp;
+							worst = std::max( worst, std::fabs( out[ i + c ] - ( keyed[ i + c ] + ( C - keyed[ i + c ] ) * mix ) ) );
+							overbright += out[ i + c ] > out[ i + 3 ] + 1e-4f;
+						}
+					}
+			}
+			Check( worst < 2e-5 && overbright == 0 && covered > 0,
+			       fmt( "%dx%d: a premultiplied clip at alpha %.1f, Both, Mix 0.4 and 1: every pixel the premultiplied over( sand, powder, clip ) mixed by Mix "
+			            "within %.1e; %d channels brighter than their alpha (%d covered pixels)",
+			            raster.w, raster.h, clipAlpha, worst, overbright, covered ) );
+		}
 		{
 			Rig rig( false );
 			if( !startRig( rig, raster.w, raster.h, perturb ) )
@@ -2236,9 +2285,28 @@ int runState( const Perturb& )
 			Rig rig( over );
 			if( !rig.Init( 320, 180 ) )
 				return 1;
-			GLuint hostArray = 0, hostBuffer = 0;
+			GLuint hostArray = 0, hostBuffer = 0, hostTex[ 2 ] = {}, hostArrayTex = 0;
 			glGenVertexArrays( 1, &hostArray );
 			glGenBuffers( 1, &hostBuffer );
+			//The host's own program and textures, bound across the call (units 0
+			//and 1, and a 2D array on unit 0): what it binds, it gets back.
+			glGenTextures( 2, hostTex );
+			glGenTextures( 1, &hostArrayTex );
+			const GLuint hostProgram = glCreateProgram();
+			{
+				const char* const vs = "#version 410 core\nvoid main() { gl_Position = vec4( 0.0 ); }\n";
+				const char* const fs = "#version 410 core\nout vec4 c;\nvoid main() { c = vec4( 1.0 ); }\n";
+				const GLuint v = glCreateShader( GL_VERTEX_SHADER ), f = glCreateShader( GL_FRAGMENT_SHADER );
+				glShaderSource( v, 1, &vs, nullptr );
+				glShaderSource( f, 1, &fs, nullptr );
+				glCompileShader( v );
+				glCompileShader( f );
+				glAttachShader( hostProgram, v );
+				glAttachShader( hostProgram, f );
+				glLinkProgram( hostProgram );
+				glDeleteShader( v );
+				glDeleteShader( f );
+			}
 			int problems = 0;
 			std::string what;
 			for( int frame = 0; frame < 6; ++frame )
@@ -2260,8 +2328,12 @@ int runState( const Perturb& )
 					glEnable( GL_PROGRAM_POINT_SIZE );
 				else
 					glDisable( GL_PROGRAM_POINT_SIZE );
+				glActiveTexture( GL_TEXTURE1 );
+				glBindTexture( GL_TEXTURE_2D, hostTex[ 1 ] );
 				glActiveTexture( GL_TEXTURE0 );
-				glUseProgram( 0 );
+				glBindTexture( GL_TEXTURE_2D, hostTex[ 0 ] );
+				glBindTexture( GL_TEXTURE_2D_ARRAY, hostArrayTex );
+				glUseProgram( hostProgram );
 				rig.plugin.SetTime( frame / 60.0 );
 				if( rig.plugin.ProcessOpenGL( &rig.process ) != FF_SUCCESS )
 					return 1;
@@ -2288,7 +2360,7 @@ int runState( const Perturb& )
 				expect( viewport[ 0 ] == 0 && viewport[ 1 ] == 0 && viewport[ 2 ] == 320 && viewport[ 3 ] == 180, "viewport" );
 				expect( array == static_cast< GLint >( hostArray ), "vertex-array" );
 				expect( buffer == static_cast< GLint >( hostBuffer ), "array-buffer" );
-				expect( program == 0, "program" );
+				expect( program == static_cast< GLint >( hostProgram ), "program" );
 				expect( unit == GL_TEXTURE0, "active-unit" );
 				expect( fbo == static_cast< GLint >( rig.outputFBO ), "framebuffer" );
 				expect( glIsEnabled( GL_BLEND ) && src == GL_SRC_ALPHA && dst == GL_ONE_MINUS_SRC_ALPHA, "blend" );
@@ -2302,8 +2374,8 @@ int runState( const Perturb& )
 					glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + u ) );
 					glGetIntegerv( GL_TEXTURE_BINDING_2D, &bound );
 					glGetIntegerv( GL_TEXTURE_BINDING_2D_ARRAY, &boundArray );
-					expect( bound == 0, "texture-unit" );
-					expect( boundArray == 0, "texture-array-unit" );
+					expect( bound == static_cast< GLint >( u < 2 ? hostTex[ u ] : 0u ), "texture-unit" );
+					expect( boundArray == static_cast< GLint >( u == 0 ? hostArrayTex : 0u ), "texture-array-unit" );
 				}
 				glActiveTexture( GL_TEXTURE0 );
 			}
@@ -2314,9 +2386,18 @@ int runState( const Perturb& )
 			glBindBuffer( GL_ARRAY_BUFFER, 0 );
 			glDeleteVertexArrays( 1, &hostArray );
 			glDeleteBuffers( 1, &hostBuffer );
+			glUseProgram( 0 );
+			glActiveTexture( GL_TEXTURE1 );
+			glBindTexture( GL_TEXTURE_2D, 0 );
+			glActiveTexture( GL_TEXTURE0 );
+			glBindTexture( GL_TEXTURE_2D, 0 );
+			glBindTexture( GL_TEXTURE_2D_ARRAY, 0 );
+			glDeleteProgram( hostProgram );
+			glDeleteTextures( 2, hostTex );
+			glDeleteTextures( 1, &hostArrayTex );
 			Check( problems == 0, fmt( "%s, host point size %s, six frames with a Pour, a Rescan, both shapes and every grain: viewport, vertex array, array buffer, "
-			                           "program, active unit, framebuffer, blend, scissor, point size, clear colour, colour mask, 8 units of 2D and 2D-array "
-			                           "textures (%d wrong:%s)",
+			                           "the host's program, active unit, framebuffer, blend, scissor, point size, clear colour, colour mask, 8 units of 2D and "
+			                           "2D-array textures, the host's on units 0 and 1 (%d wrong:%s)",
 			                           over ? "SW Eido Over" : "SW Eidophone", pointSize ? "on" : "off", problems, what.empty() ? " none" : what.c_str() ) );
 		}
 	return Verdict();
@@ -2394,6 +2475,600 @@ int runCues( const Perturb& perturb )
 //===========================================================================
 // The registry.
 //===========================================================================
+
+//===========================================================================
+// --repeat (GL): Resolume draws each instant two or more times (preview,
+// output, thumbnails) at an unchanged host time. Three draws a frame must be
+// one draw a frame, byte for byte, grains included: on a device's audio, on
+// Resolume's FFT, and with the clock unit still being voted on (as it is when
+// a host first plays).
+//===========================================================================
+int runRepeat( const Perturb& perturb )
+{
+	std::printf( "\n=== repeat: every frame drawn three times at the same host time is the frame drawn once, picture and grains bit for bit\n" );
+	const double hz = defaultToneHz();
+	for( const Raster& raster : kRasters )
+		for( int path = 0; path < 2; ++path )
+			for( bool over : { false, true } )
+			{
+				Floats picture[ 2 ], grains[ 2 ];
+				uint32_t steps[ 2 ] = {};
+				for( int pass = 0; pass < 2; ++pass )
+				{
+					Rig rig( over );
+					rig.repeats = pass == 0 ? 1 : 3;
+					if( !startRig( rig, raster.w, raster.h, perturb ) )
+						return 1;
+					ToneSource tone;
+					tone.hz = hz;
+					if( path == 0 )
+						rig.beforeFrame = [ & ]( int f ) { tone.Before( rig.plugin, f, rig.fps ); };
+					else
+					{
+						rig.plugin.SetSampleRate( 48000u );
+						const int host = rig.plugin.HostIndexOf( PT_AUDIO );
+						rig.beforeFrame = [ &rig, host ]( int f ) {
+							for( int j = 0; j < 64; ++j )
+								rig.plugin.SetParamElementValue( static_cast< unsigned int >( host ), static_cast< unsigned int >( j ),
+								                                 j == 2 ? ( ( f / 20 ) % 2 == 0 ? 0.6f : 0.05f ) : 0.01f );
+						};
+					}
+					rig.Set( PT_GRAIN, static_cast< float >( Grain::Both ) );
+					rig.Set( PT_GAIN, ParamFromGain( 30.0 ) );
+					if( !rig.Render( 90 ) )
+						return 1;
+					picture[ pass ] = rig.Output();
+					grains[ pass ]  = rig.Grains();
+					steps[ pass ]   = rig.plugin.StepCounter();
+				}
+				int differ = 0;
+				for( size_t i = 0; i < picture[ 0 ].size(); ++i )
+					differ += std::memcmp( &picture[ 0 ][ i ], &picture[ 1 ][ i ], sizeof( float ) ) != 0;
+				const int moved = movedCount( grains[ 0 ], grains[ 1 ], kMaxGrains );
+				Check( differ == 0 && moved == 0 && steps[ 0 ] == steps[ 1 ] && steps[ 0 ] > 0,
+				       fmt( "%dx%d, %s, %s: 90 frames drawn once and three times: %d floats of the picture differ, %d grains, substeps %u and %u", raster.w,
+				            raster.h, over ? "Over" : "source", path == 0 ? "a tone through the device path" : "Resolume's FFT", differ, moved, steps[ 0 ],
+				            steps[ 1 ] ) );
+			}
+	return Verdict();
+}
+
+//===========================================================================
+// --initstate (GL): InitGL and DeInitGL hand the host's state back too. A host
+// may keep its own vertex array, array buffer, program, texture unit and
+// textures bound across plugin calls; building the quad or compiling through
+// ffglex leaves the vertex array and array buffer at 0 (wetplate, toner and
+// fax all leaked exactly that from InitGL).
+//===========================================================================
+int runInitState( const Perturb& )
+{
+	std::printf( "\n=== initstate: InitGL and DeInitGL, called with the host's own vertex array, array buffer, program, unit and textures bound, leave them "
+	             "bound\n" );
+	const char* const vs = "#version 410 core\nvoid main() { gl_Position = vec4( 0.0 ); }\n";
+	const char* const fs = "#version 410 core\nout vec4 c;\nvoid main() { c = vec4( 1.0 ); }\n";
+	for( bool over : { false, true } )
+	{
+		GLuint hostArray = 0, hostBuffer = 0, hostTex[ 2 ] = {}, hostArrayTex = 0;
+		glGenVertexArrays( 1, &hostArray );
+		glGenBuffers( 1, &hostBuffer );
+		glGenTextures( 2, hostTex );
+		glGenTextures( 1, &hostArrayTex );
+		const GLuint program = glCreateProgram();
+		{
+			const GLuint v = glCreateShader( GL_VERTEX_SHADER ), f = glCreateShader( GL_FRAGMENT_SHADER );
+			glShaderSource( v, 1, &vs, nullptr );
+			glShaderSource( f, 1, &fs, nullptr );
+			glCompileShader( v );
+			glCompileShader( f );
+			glAttachShader( program, v );
+			glAttachShader( program, f );
+			glLinkProgram( program );
+			glDeleteShader( v );
+			glDeleteShader( f );
+		}
+		auto bindHost = [ & ]() {
+			glBindVertexArray( hostArray );
+			glBindBuffer( GL_ARRAY_BUFFER, hostBuffer );
+			glUseProgram( program );
+			glActiveTexture( GL_TEXTURE0 );
+			glBindTexture( GL_TEXTURE_2D, hostTex[ 0 ] );
+			glActiveTexture( GL_TEXTURE1 );
+			glBindTexture( GL_TEXTURE_2D, hostTex[ 1 ] );
+			glActiveTexture( GL_TEXTURE2 );
+			glBindTexture( GL_TEXTURE_2D_ARRAY, hostArrayTex );
+		};
+		auto compare = [ & ]( const char* when ) {
+			std::string what;
+			GLint array = 0, buffer = 0, prog = 0, unit = 0, t0 = 0, t1 = 0, ta = 0;
+			glGetIntegerv( GL_VERTEX_ARRAY_BINDING, &array );
+			glGetIntegerv( GL_ARRAY_BUFFER_BINDING, &buffer );
+			glGetIntegerv( GL_CURRENT_PROGRAM, &prog );
+			glGetIntegerv( GL_ACTIVE_TEXTURE, &unit );
+			glActiveTexture( GL_TEXTURE0 );
+			glGetIntegerv( GL_TEXTURE_BINDING_2D, &t0 );
+			glActiveTexture( GL_TEXTURE1 );
+			glGetIntegerv( GL_TEXTURE_BINDING_2D, &t1 );
+			glActiveTexture( GL_TEXTURE2 );
+			glGetIntegerv( GL_TEXTURE_BINDING_2D_ARRAY, &ta );
+			if( array != static_cast< GLint >( hostArray ) )
+				what += " vertex-array";
+			if( buffer != static_cast< GLint >( hostBuffer ) )
+				what += " array-buffer";
+			if( prog != static_cast< GLint >( program ) )
+				what += " program";
+			if( unit != GL_TEXTURE2 )
+				what += " active-unit";
+			if( t0 != static_cast< GLint >( hostTex[ 0 ] ) )
+				what += " unit0-texture";
+			if( t1 != static_cast< GLint >( hostTex[ 1 ] ) )
+				what += " unit1-texture";
+			if( ta != static_cast< GLint >( hostArrayTex ) )
+				what += " unit2-array-texture";
+			Check( what.empty(), fmt( "%s, %s: vertex array, array buffer, program, active unit, 2D textures on units 0 and 1, the 2D-array texture on unit 2 "
+			                          "(wrong:%s)",
+			                          over ? "SW Eido Over" : "SW Eidophone", when, what.empty() ? " none" : what.c_str() ) );
+		};
+		{
+			Rig rig( over );
+			bindHost();
+			FFGLViewportStruct viewport = { 0, 0, 320, 180 };
+			if( rig.plugin.InitGL( &viewport ) != FF_SUCCESS )
+				return 1;
+			compare( "InitGL" );
+			bindHost();
+			rig.plugin.DeInitGL();
+			compare( "DeInitGL" );
+		}
+		glBindVertexArray( 0 );
+		glBindBuffer( GL_ARRAY_BUFFER, 0 );
+		glUseProgram( 0 );
+		for( int u = 2; u >= 0; --u )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + u ) );
+			glBindTexture( GL_TEXTURE_2D, 0 );
+			glBindTexture( GL_TEXTURE_2D_ARRAY, 0 );
+		}
+		glDeleteProgram( program );
+		glDeleteTextures( 2, hostTex );
+		glDeleteTextures( 1, &hostArrayTex );
+		glDeleteBuffers( 1, &hostBuffer );
+		glDeleteVertexArrays( 1, &hostArray );
+	}
+	return Verdict();
+}
+
+//===========================================================================
+// --construct (GL for its InitGLs): every constructor, the process's first
+// included, takes well under a millisecond, lists nothing and touches no
+// disk. Arena 7.29 deinitialises a plugin on another thread while it
+// instantiates the next, and the SDK's instantiateGL reads its prototype
+// again after the constructor returns: a slow constructor is overtaken
+// (EXC_BAD_ACCESS at 0x8, instantiateGL + 204, 2026-12-05: the first
+// instance's 146 ms device list). The list is the first InitGL's (after that
+// read), on the calling thread (no thread may outlive an unload: --scan), and
+// reaches menus made before it at their next frame or parameter; Rescan
+// lists on the spot. The preset installer runs from InitGL too, and outside
+// Resolume does nothing. InitGL makes the log folder with mkdir(2), never a
+// shell (a quote in $HOME broke `mkdir -p '...'`).
+//===========================================================================
+int runConstruct( const Perturb& )
+{
+	std::printf( "\n=== construct: every constructor, the process's first too, under a millisecond with a 150 ms device list, listing nothing; the "
+	             "first InitGL lists, once, into every menu; a saved device found when it comes; Rescan; no constructor writes to disk; InitGL makes the "
+	             "log folder\n" );
+	char base[] = "/tmp/edtest-construct-XXXXXX";
+	if( mkdtemp( base ) == nullptr )
+		return 1;
+	const std::string logDir = std::string( base ) + "/it's a \"quoted\" home/Library/Logs/eidophone";
+	setenv( "EIDOPHONE_LOG_DIR", logDir.c_str(), 1 );
+	struct stat info {};
+	auto exists = [ & ]( const std::string& path ) { return ::stat( path.c_str(), &info ) == 0; };
+	auto has    = [ & ]( EidophonePlugin& plugin, const char* label ) {
+        const unsigned host = static_cast< unsigned >( plugin.HostIndexOf( PT_DEVICE ) );
+        for( unsigned e = 0; e < plugin.GetNumParamElements( host ); ++e )
+            if( std::string( plugin.GetParamElementName( host, e ) ) == label )
+                return true;
+        return false;
+	};
+
+	//A list costs what CoreAudio's first does (146 ms on an M4 Max); the
+	//process's list is forgotten, so the first constructor is a host's first.
+	g_script.enumerateDelay = 0.15;
+	AudioInput::SetBackendFactoryForTest( makeScripted );
+	const int before = g_script.enumerations.load();
+	double first = -1.0, worst = 0.0, worstAfter = 0.0, initTime = 0.0;
+	bool bare = true, initListed = false, afterListed = true, takenIn = false;
+	int listsBeforeInit = 0, listsAtInit = 0;
+	bool wroteNothing = false, freshLog = false;
+	{
+		//Five instances before any InitGL (the scan's prototype is one): none
+		//lists, every one bare.
+		std::vector< std::unique_ptr< EidophonePlugin > > early;
+		for( bool over : { false, true, false, true, false } )
+		{
+			const double t0 = wallNow();
+			early.push_back( std::make_unique< EidophonePlugin >( over ) );
+			const double t = wallNow() - t0;
+			if( first < 0.0 )
+				first = t;
+			worst = std::max( worst, t );
+			bare  = bare && !early.back()->Audio().Listed() && has( *early.back(), "System default" ) && !has( *early.back(), "Bench Mic" );
+		}
+		listsBeforeInit = g_script.enumerations.load() - before;
+		wroteNothing    = !exists( base + std::string( "/it's a \"quoted\" home" ) );
+		freshLog        = eido::diag::logPath().empty();
+		//The first InitGL lists, on the calling thread, once.
+		{
+			Rig rig( false );
+			const double t0 = wallNow();
+			if( !rig.Init( kRasters.back().w, kRasters.back().h ) )
+				return 1;
+			initTime   = wallNow() - t0;
+			initListed = rig.plugin.Audio().Listed() && has( rig.plugin, "Bench Mic" ) && has( rig.plugin, "Dante 1-2" );
+			Rig again( true );
+			if( !again.Init( kRasters.back().w, kRasters.back().h ) )
+				return 1;
+		}
+		listsAtInit = g_script.enumerations.load() - before - listsBeforeInit;
+		//An instance made before it takes the list in at its next parameter.
+		early.front()->SetById( PT_GAIN, 0.5f );
+		takenIn = early.front()->Audio().Listed() && has( *early.front(), "Bench Mic" );
+		for( bool over : { false, true } )
+		{
+			const double t0 = wallNow();
+			EidophonePlugin later( over );
+			worstAfter  = std::max( worstAfter, wallNow() - t0 );
+			afterListed = afterListed && later.Audio().Listed() && has( later, "Bench Mic" );
+		}
+	}
+	Check( first < 0.001 && worst < 0.001 && worstAfter < 0.001 && listsBeforeInit == 0,
+	       fmt( "seven constructors, both plugins, a device list costing 150 ms: the process's first %.3f ms, the slowest before any InitGL %.3f ms and "
+	            "after %.3f ms; %d lists by constructors",
+	            1000.0 * first, 1000.0 * worst, 1000.0 * worstAfter, listsBeforeInit ) );
+	Check( bare && listsAtInit == 1 && initListed && takenIn && afterListed,
+	       fmt( "before any InitGL every menu is the host FFT and System default (%s); the first InitGL lists (%d lists for two InitGLs, %.0f ms) and "
+	            "its menu holds the devices (%s); an earlier instance takes them in at its next parameter (%s); later instances have them at once (%s)",
+	            bare ? "yes" : "NO", listsAtInit, 1000.0 * initTime, initListed ? "yes" : "NO", takenIn ? "yes" : "NO", afterListed ? "yes" : "NO" ) );
+
+	//A composition's Device value, set as the instance is made (before the
+	//list): the host FFT until the list, then the device by name; a device
+	//not in the list Missing only then.
+	{
+		bool waited = true, found = false, missingLater = false;
+		for( const char* name : { "Dante 1-2", "Studio Interface" } )
+		{
+			AudioInput::SetBackendFactoryForTest( makeScripted );
+			EidophonePlugin plugin( false );
+			plugin.SetById( PT_DEVICE, earshot::deviceKey( name ) );
+			waited = waited && plugin.Audio().Requested().empty();
+			plugin.TakeDeviceListForTest();
+			if( std::string( name ) == "Dante 1-2" )
+				found = plugin.Audio().Requested() == name;
+			else
+				missingLater = plugin.Audio().Requested().rfind( "(missing device", 0 ) == 0;
+		}
+		Check( waited && found && missingLater, fmt( "a saved Device value before the list: the host FFT meanwhile, never Missing (%s); then a listed device by name "
+		                                             "(%s), an absent one Missing (%s)",
+		                                             waited ? "yes" : "NO", found ? "yes" : "NO", missingLater ? "yes" : "NO" ) );
+	}
+
+	//The preset installer, outside Resolume: nothing, at once (InitGL calls
+	//it; this process is not Arena or Avenue).
+	{
+		static int presetLines = 0;
+		const double t0 = wallNow();
+		stoatworks::arena_presets::installBundled( []( const std::string& ) { ++presetLines; } );
+		const double t = wallNow() - t0;
+		Check( stoatworks::arena_presets::hostEdition().empty() && t < 0.001 && presetLines == 0,
+		       fmt( "the preset installer outside Resolume: host edition '%s', %.3f ms, %d log lines", stoatworks::arena_presets::hostEdition().c_str(), 1000.0 * t,
+		            presetLines ) );
+	}
+	Check( wroteNothing, fmt( "the constructors wrote nothing: %s did not exist before the first InitGL", logDir.c_str() ) );
+
+	//Rescan lists again, on the spot: a device plugged in since is in this
+	//menu after it, not before, and in every menu made after.
+	g_script.enumerateDelay = 0.03;
+	{
+		std::lock_guard< std::mutex > guard( g_script.lock );
+		g_script.present.push_back( "Late Interface" );
+	}
+	{
+		EidophonePlugin plugin( false );
+		const bool early      = has( plugin, "Bench Mic" ) && has( plugin, "Dante 1-2" );
+		const bool lateListed = has( plugin, "Late Interface" );
+		plugin.SetById( PT_RESCAN, 1.0f );
+		plugin.SetById( PT_RESCAN, 0.0f );
+		const bool lateAfterRescan = has( plugin, "Late Interface" );
+		Check( early && !lateListed && lateAfterRescan, fmt( "a new instance's menu holds the process's devices (%s); a device plugged in since is listed after "
+		                                                     "Rescan (%s, and not before: %s)",
+		                                                     early ? "yes" : "NO", lateAfterRescan ? "yes" : "NO", lateListed ? "listed" : "not listed" ) );
+	}
+	{
+		EidophonePlugin plugin( true );
+		const bool listed = has( plugin, "Late Interface" );
+		Check( listed, fmt( "an instance made after that Rescan lists the new device too (%s)", listed ? "yes" : "NO" ) );
+	}
+	{
+		std::lock_guard< std::mutex > guard( g_script.lock );
+		g_script.present = { "Bench Mic", "Dante 1-2" };
+	}
+	g_script.enumerateDelay = 0.0;
+
+	//The first InitGL above made the folder and wrote the log (the first
+	//InitGL in a process opens the log; any later one writes to that file).
+	if( freshLog )
+	{
+		std::ifstream log( eido::diag::logPath() );
+		std::string text( ( std::istreambuf_iterator< char >( log ) ), std::istreambuf_iterator< char >() );
+		Check( exists( logDir ) && text.find( "initialised" ) != std::string::npos,
+		       fmt( "InitGL made %s (%s) and the log in it says 'initialised' (%s)", logDir.c_str(), exists( logDir ) ? "yes" : "NO",
+		            text.find( "initialised" ) != std::string::npos ? "yes" : "NO" ) );
+	}
+	else
+		std::printf( "  (the log was opened earlier in this process; its folder is not this check's)\n" );
+	std::error_code ignored;
+	std::filesystem::remove_all( base, ignored );
+	return Verdict();
+}
+
+//===========================================================================
+// --scan (no GL): Arena's plugin scan, on this thread, against the BUILT
+// bundles (each its own image with its own statics, as in Arena): dlopen,
+// FF_INITIALISE_V2 (the SDK's prototype: a constructor), a few info calls,
+// FF_DEINITIALISE, dlclose, at once; both bundles open together too. dlclose
+// runs the image's static destructors under dyld's loader lock, so anything
+// there that waits for a thread inside CoreAudio deadlocks (Arena hung at
+// startup, 2026-12-05: a background device list joined by a static). A
+// watchdog ends the process with exit 1 if a step hangs; each must be quick.
+//===========================================================================
+int runScan( const Perturb& )
+{
+	std::printf( "\n=== scan: dlopen, FF_INITIALISE_V2, FF_DEINITIALISE and dlclose at once for both built bundles, on this thread: no step waits on "
+	             "anything, and each image is unloaded\n" );
+	char exe[ 4096 ];
+	uint32_t size = sizeof( exe );
+	if( _NSGetExecutablePath( exe, &size ) != 0 )
+		return 1;
+	const std::string dir = std::filesystem::path( exe ).parent_path().string();
+	const std::string bundles[ 2 ] = { dir + "/Eido Over.bundle/Contents/MacOS/Eido Over", dir + "/Eidophone.bundle/Contents/MacOS/Eidophone" };
+	for( const std::string& path : bundles )
+		if( !std::filesystem::exists( path ) )
+		{
+			std::printf( "  no bundle at %s: build the plugins first\n", path.c_str() );
+			return 1;
+		}
+
+	static std::atomic< const char* > step { "start" };
+	std::thread( [] {
+		std::this_thread::sleep_for( std::chrono::seconds( 20 ) );
+		std::printf( "  FAIL  hung for 20 s at: %s\n", step.load() );
+		std::fflush( stdout );
+		std::_Exit( 1 );
+	} ).detach();
+
+	using PlugMain = FFMixed ( * )( FFUInt32, FFMixed, FFInstanceID );
+	struct Open
+	{
+		void* image       = nullptr;
+		PlugMain plugMain = nullptr;
+	};
+	double worstCall = 0.0, worstClose = 0.0;
+	int failures = 0, stillLoaded = 0;
+	auto call = [ & ]( const Open& open, FFUInt32 code, const char* what ) {
+		step              = what;
+		FFMixed in        = {};
+		in.PointerValue   = nullptr;
+		const double t0   = wallNow();
+		const FFMixed out = open.plugMain( code, in, nullptr );
+		worstCall         = std::max( worstCall, wallNow() - t0 );
+		return out;
+	};
+	auto load = [ & ]( const std::string& path ) {
+		step = "dlopen";
+		Open open;
+		open.image = dlopen( path.c_str(), RTLD_NOW | RTLD_LOCAL );
+		if( open.image != nullptr )
+			open.plugMain = reinterpret_cast< PlugMain >( dlsym( open.image, "plugMain" ) );
+		if( open.plugMain == nullptr )
+		{
+			std::printf( "  cannot load %s: %s\n", path.c_str(), dlerror() );
+			++failures;
+			return open;
+		}
+		failures += call( open, FF_INITIALISE_V2, "FF_INITIALISE_V2" ).UIntValue != FF_SUCCESS;
+		call( open, FF_GET_INFO, "FF_GET_INFO" );
+		const FFUInt32 params = call( open, FF_GET_NUM_PARAMETERS, "FF_GET_NUM_PARAMETERS" ).UIntValue;
+		failures += params == 0;
+		return open;
+	};
+	auto unload = [ & ]( Open& open, const std::string& path ) {
+		if( open.plugMain == nullptr )
+			return;
+		failures += call( open, FF_DEINITIALISE, "FF_DEINITIALISE" ).UIntValue != FF_SUCCESS;
+		step            = "dlclose (the image's static destructors)";
+		const double t0 = wallNow();
+		failures += dlclose( open.image ) != 0;
+		worstClose = std::max( worstClose, wallNow() - t0 );
+		//Gone, or nothing above exercised the static destructors.
+		if( void* again = dlopen( path.c_str(), RTLD_NOW | RTLD_NOLOAD ) )
+		{
+			++stillLoaded;
+			dlclose( again );
+		}
+	};
+	const double t0 = wallNow();
+	for( int round = 0; round < 2; ++round )
+		for( const std::string& path : bundles )
+		{
+			Open open = load( path );
+			unload( open, path );
+		}
+	{
+		//Both images at once, the second loaded while the first is open.
+		Open a = load( bundles[ 0 ] );
+		Open b = load( bundles[ 1 ] );
+		unload( a, bundles[ 0 ] );
+		unload( b, bundles[ 1 ] );
+	}
+	const double total = wallNow() - t0;
+	step = "done";
+	Check( failures == 0 && stillLoaded == 0 && worstCall < 0.05 && worstClose < 0.05 && total < 2.0,
+	       fmt( "six scans of the two bundles: %d failed calls, %d images still loaded after dlclose; the slowest plugMain call %.2f ms, the slowest "
+	            "dlclose %.2f ms, %.0f ms in all",
+	            failures, stillLoaded, 1000.0 * worstCall, 1000.0 * worstClose, 1000.0 * total ) );
+	return Verdict();
+}
+
+//===========================================================================
+// --governor (GL): the substep cap from the cost of a substep. A frame runs at
+// most budget / cost of them (1/60 s of GPU time), never fewer than one; on a
+// renderer that keeps up (a substep under 2 ms) nothing changes.
+//===========================================================================
+int runGovernor( const Perturb& perturb )
+{
+	std::printf( "\n=== governor: a frame runs at most 1/60 s of substeps at their measured GPU cost, never fewer than one; a GPU that keeps up is not "
+	             "limited\n" );
+	const Raster raster = kRasters.back();
+	struct Case
+	{
+		double cost;///< s a substep (injected), or -1: measured on this renderer
+		double fps;
+		int want;   ///< substeps a frame, -1: what dt asks for
+	};
+	const Case cases[] = { { 0.00006, 60.0, -1 }, { 0.00006, 4.0, shaders::kMaxSubsteps }, { 0.001, 60.0, -1 }, { 0.001, 30.0, -1 },
+		                   { 0.004, 60.0, 4 },     { 0.018, 4.0, 1 },                        { 0.072, 4.0, 1 } };
+	for( const Case& c : cases )
+	{
+		Rig rig;
+		if( !startRig( rig, raster.w, raster.h, perturb ) )
+			return 1;
+		rig.plugin.SetSubstepBudgetForTest( 1.0 / 60.0 );
+		rig.plugin.SetSubstepCostForTest( c.cost );
+		rig.fps = c.fps;
+		int wrong = 0, total = 0;
+		const int asked = std::min( static_cast< int >( std::floor( 480.0 / c.fps + 1e-6 ) ), shaders::kMaxSubsteps );
+		const int want  = c.want < 0 ? asked : c.want;
+		for( int f = 0; f < 12; ++f )
+		{
+			if( !rig.Render( 1 ) )
+				return 1;
+			if( f >= 2 )
+			{
+				wrong += rig.plugin.LastFrame().substeps != want;
+				++total;
+			}
+		}
+		Check( wrong == 0, fmt( "a substep costing %.2f ms at %g fps (dt asks %d): %d substeps a frame, cap %d (%d of %d frames otherwise)", 1000.0 * c.cost, c.fps,
+		                        asked, want, rig.plugin.SubstepCap(), wrong, total ) );
+	}
+	//Measured on this renderer: the cap the readings give, and what it means.
+	{
+		Rig rig;
+		if( !startRig( rig, raster.w, raster.h, perturb ) )
+			return 1;
+		rig.plugin.SetSubstepBudgetForTest( 1.0 / 60.0 );
+		if( !rig.Render( 12 ) )
+			return 1;
+		const double cost = rig.plugin.SubstepCost();
+		const int cap     = rig.plugin.SubstepCap();
+		Check( cost > 0.0 && ( g_software || cap >= 8 ), fmt( "measured here (%s): a substep at 65,536 grains costs %.3f ms of GPU time; the cap is %d a frame%s",
+		                                                        g_software ? "the software renderer" : "this GPU", 1000.0 * cost, cap,
+		                                                        g_software ? "" : " (60 fps needs 8)" ) );
+	}
+	return Verdict();
+}
+
+//===========================================================================
+// --worstframe (GL): the slowest frame, on the host's own clock, with every
+// grain thrown at the most grains. On Apple's software renderer v0.1.1 ran 32
+// substeps every frame there (2.4 s a frame); the governor holds it to one.
+//===========================================================================
+int runWorstFrame( const Perturb& perturb )
+{
+	std::printf( "\n=== worstframe: on the wall clock, 262,144 grains all thrown, the slowest frame after the first three (the governor's first reading) "
+	             "stays under 0.5 s\n" );
+	const Raster raster = kRasters.front();
+	const auto table    = aluminiumTable( Shape::Square );
+	Rig rig;
+	if( !startRig( rig, raster.w, raster.h, perturb ) )
+		return 1;
+	rig.plugin.SetSubstepBudgetForTest( 1.0 / 60.0 );
+	setPure( rig, findMode( *table, modes::kSS, 1 ), 40.0 * kG, 2.0 * kPi * 200.0 );
+	rig.Set( PT_AMOUNT, 1.0f );
+	const double start = wallNow();
+	double worstFirst = 0.0, worstLater = 0.0;
+	int substeps = 0;
+	const int frames = g_software ? 10 : 60;
+	for( int f = 0; f < frames; ++f )
+	{
+		const double t0 = wallNow();
+		rig.plugin.SetTime( t0 - start );
+		glBindFramebuffer( GL_FRAMEBUFFER, rig.outputFBO );
+		glViewport( 0, 0, raster.w, raster.h );
+		if( rig.plugin.ProcessOpenGL( &rig.process ) != FF_SUCCESS )
+			return 1;
+		glFinish();
+		const double t = wallNow() - t0;
+		( f < 3 ? worstFirst : worstLater ) = std::max( f < 3 ? worstFirst : worstLater, t );
+		if( f >= 3 )
+			substeps = std::max( substeps, rig.plugin.LastFrame().substeps );
+	}
+	Check( worstLater < 0.5, fmt( "%dx%d on %s: the slowest frame %.0f ms (at most %d substeps a frame); the first three's slowest %.0f ms", raster.w, raster.h,
+	                              g_software ? "the software renderer" : "this GPU", 1000.0 * worstLater, substeps, 1000.0 * worstFirst ) );
+	return Verdict();
+}
+
+//===========================================================================
+// --vote (GL): the clock unit decided as in Resolume. SetTime in milliseconds
+// at the wall clock's pace, each instant drawn three times: the unit settles
+// on milliseconds within a few frames, and no frame -- the one where the
+// plate leaves its wall-clock fallback for the host's clock included -- steps
+// further than the time that passed (two siblings stepped ACROSS the clocks).
+//===========================================================================
+int runVote( const Perturb& perturb )
+{
+	std::printf( "\n=== vote: SetTime in ms on the wall clock's pace, three draws an instant: settled on ms, no frame steps more than the wall time between "
+	             "frames\n" );
+	const Raster raster = kRasters.back();
+	for( double base : { 2.0e3, 4.99e8 } )
+	{
+		Rig rig;
+		if( !startRig( rig, raster.w, raster.h, perturb ) )
+			return 1;
+		rig.plugin.SetClockScaleForTest( 0.0 );//as constructed: undecided
+		const double start = wallNow();
+		//The bound: the wall time since the previous frame's instant was
+		//sampled (before its draws). The host's step is exactly the time
+		//between two samples, and the plate's wall-clock fallback stamps each
+		//frame after its sample, so neither can honestly exceed it -- however
+		//long a loaded machine takes over the draws (measuring from after
+		//them failed by 2.3 ms with Arena hung beside it).
+		double worstExcess = 0.0, lastWall = start;
+		int settledAt = -1;
+		for( int f = 0; f < 24; ++f )
+		{
+			std::this_thread::sleep_for( std::chrono::microseconds( 16667 ) );
+			const double wall = wallNow();
+			for( int r = 0; r < 3; ++r )
+			{
+				rig.plugin.SetTime( base + 1000.0 * ( wall - start ) );
+				glBindFramebuffer( GL_FRAMEBUFFER, rig.outputFBO );
+				glViewport( 0, 0, raster.w, raster.h );
+				if( rig.plugin.ProcessOpenGL( &rig.process ) != FF_SUCCESS )
+					return 1;
+				worstExcess = std::max( worstExcess, rig.plugin.LastFrame().dt - ( wallNow() - lastWall ) );
+			}
+			lastWall = wall;
+			if( settledAt < 0 && std::fabs( rig.plugin.HostNow() - ( base / 1000.0 + ( wall - start ) ) ) < 1e-6 )
+				settledAt = f;
+		}
+		Check( settledAt >= 0 && settledAt <= 8 && worstExcess <= 1e-3,
+		       fmt( "from %.0f ms: on the host's clock in ms from frame %d; the largest step beyond the wall time since the last frame %.2f ms", base, settledAt,
+		            1000.0 * worstExcess ) );
+	}
+	return Verdict();
+}
+
 struct CheckEntry
 {
 	const char* flag;
@@ -2408,7 +3083,7 @@ const std::vector< CheckEntry >& checks()
 		{ "device", runDevice, false },      { "select", runSelect, false },  { "threshold", runThreshold, false }, { "hop", runHop, false },
 		{ "nodal", runNodal, false },        { "powder", runPowder, false },  { "level", runLevel, false },    { "freeze", runFreeze, false }, { "redraw", runRedraw, false },
 		{ "alpha", runAlpha, false },        { "splat", runSplat, false },    { "clock", runClock, false },    { "resize", runResize, false }, { "state", runState, false },
-		{ "names", runNames, true },         { "cues", runCues, true },       { "hostfft", runHostFft, false },
+		{ "names", runNames, true },         { "cues", runCues, true },       { "hostfft", runHostFft, false }, { "repeat", runRepeat, false }, { "initstate", runInitState, false }, { "construct", runConstruct, false }, { "governor", runGovernor, false }, { "worstframe", runWorstFrame, false }, { "vote", runVote, false }, { "scan", runScan, true },
 	};
 	return list;
 }

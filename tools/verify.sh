@@ -192,8 +192,18 @@ step "Checks (this Mac's GPU, 1280x720 and 320x180)"
 # --resize (640x360 to 320x180 and 320x240), --state (GL state at
 # 320x180) and --hostfft (the drive on Resolume's FFT, at 320x180; the audio
 # path, so on the GPU only). modes, circle, plate, audio, names and cues need
-# no GL context.
-CHECKS="modes circle plate audio hostfft device select threshold hop nodal powder level freeze redraw alpha splat clock resize state names cues"
+# no GL context. --repeat draws every frame three times at one host time
+# (Resolume's preview, output and thumbnails) against once; --initstate is the
+# host's bindings across InitGL and DeInitGL; --construct times the
+# constructors and checks they list no devices after the first and write
+# nothing; --governor is the substep cap from a substep's cost (320x180) and
+# --worstframe the slowest frame on the wall clock at 262,144 grains; --vote
+# sends SetTime in milliseconds on the wall clock's pace, as Resolume does,
+# through the unit vote and the switch off the wall clock; --scan does what
+# Arena's plugin scan does to the built bundles (dlopen, FF_INITIALISE_V2,
+# FF_DEINITIALISE, dlclose at once), so a static that waits on a thread at
+# unload hangs it (a watchdog fails it).
+CHECKS="modes circle plate audio hostfft device select threshold hop nodal powder level freeze redraw alpha splat clock resize state names cues repeat initstate construct governor worstframe vote scan"
 for check in $CHECKS; do
 	if out=$( "$EDTEST" --$check 2>&1 ); then
 		printf '   ok   edtest --%s: %s checks\n' "$check" "$( printf '%s\n' "$out" | grep -c '^  ok' )"
@@ -212,8 +222,11 @@ step "Software renderer (CI's, at 320x180)"
 # blending, where the GPU reports 4 and blends in half), the Over's alpha,
 # the redraw and the clock. Every GL check passed there on 2026-11-16 (about
 # eight minutes in all, AGENTS.md); the rest take minutes each, and --device's
-# 250 ms frame limit has less margin there (90 ms frames).
-SOFTWARE="state threshold hop splat alpha redraw clock"
+# 250 ms frame limit has less margin there (90 ms frames). The substep
+# governor is off in these (it would hold them to one substep a frame) except
+# in --governor and --worstframe: there a substep costs 7-18 ms, and v0.1.1 ran
+# 32 of them every frame (2.7 s a frame at 262,144 grains).
+SOFTWARE="state threshold hop splat alpha redraw clock initstate governor worstframe"
 for check in $SOFTWARE; do
 	if out=$( EDTEST_RENDERER=software "$EDTEST" --$check --size 320x180 2>&1 ); then
 		printf '   ok   edtest --%s (software): %s checks\n' "$check" "$( printf '%s\n' "$out" | grep -c '^  ok' )"
@@ -303,6 +316,22 @@ step "Dead controls"
 #---------------------------------------------------------------------------
 # The only thing that catches a uniform whose name does not match the C++.
 python3 tools/sweep.py --build "$BUILD" || fail "a dead control"
+
+#---------------------------------------------------------------------------
+# Arena presets: the XML compiled into the plugin (presets/arena/**.xml) must be
+# what presets/arena.json says, built by the fleet kit in
+# stoatworks-backend/resolume-presets. The kit lives outside this repo, so a
+# machine without the backend checkout skips the check.
+#---------------------------------------------------------------------------
+step "Arena presets"
+KIT="${ARENA_PRESETS_KIT:-$HOME/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py}"
+if [[ ! -f "$KIT" ]]; then
+	printf '   skipped: no kit at %s -- presets/arena/**.xml is UNCHECKED\n' "$KIT"
+elif python3 "$KIT" build . --check >/dev/null 2>&1; then
+	printf '   ok   presets/arena/**.xml agrees with presets/arena.json\n'
+else
+	fail "presets/arena/**.xml is stale: run $KIT build ."
+fi
 
 #---------------------------------------------------------------------------
 step "Cost"

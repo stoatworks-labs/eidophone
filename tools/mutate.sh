@@ -42,6 +42,8 @@ MUTANTS=(
 	"source/Eidophone.cpp|const float sx = static_cast< float >( 2.0 * frame.plateScale / width );|const float sx = static_cast< float >( 3.0 * frame.plateScale / width );|--splat|C++: the grains drawn 1.5 x wide of where they are, 2 -> 3"
 	"source/Shaders.cpp|float covS   = ( 1.0 - exp( -dens.x ) ) * mask;|float covS   = ( 1.0 - exp( -dens.y ) ) * mask;|--alpha|GLSL: the sand's cover read from the powder's channel, x -> y"
 	"source/Shaders.cpp|A = A * ( 1.0 - covS ) + covS;|A = A * ( 1.0 + covS ) + covS;|--alpha|GLSL: the sand laid over the clip's alpha with + covS, - -> +"
+	"source/Shaders.cpp|vec3 C  = surface * ( 1.0 - 0.45 * shadow ) * mask;|vec3 C  = surface * ( 1.0 - 0.55 * shadow ) * mask;|--alpha|GLSL: the grains' shadow on the clip 0.55 deep, 4 -> 5"
+	"source/Eidophone.cpp|const double allowed = std::floor( substepBudget / cost );|const double allowed = std::floor( substepBudget * cost );|--governor|C++: the substep cap from budget x cost, / -> *"
 	"source/Shaders.cpp|if( IsOver == 1 && MixAmount <= 0.0 )|if( IsOver == 1 && MixAmount >= 0.0 )|--alpha|GLSL: the clip passed through at every Mix, < -> >"
 	"source/Shaders.cpp|float band   = Cue.a * clamp( CueWidth - closest, 0.0, 1.0 ) * mask;|float band   = Cue.a * clamp( CueWidth + closest, 0.0, 1.0 ) * mask;|--device|GLSL: the cue over the whole plate, not its rim, - -> +"
 	"source/Plate.cpp|const Complex G    = f / Complex( w * w - omegaD * omegaD, 2.0 * zw * omegaD );|const Complex G    = f / Complex( w * w + omegaD * omegaD, 2.0 * zw * omegaD );|--plate|C++: the resonator's denominator w^2 + w_d^2, - -> +"
@@ -55,6 +57,7 @@ MUTANTS=(
 	"source/Audio.cpp|const double nyquist = 0.5 * sampleRate;|const double nyquist = 0.6 * sampleRate;|--audio|C++: the bins' axis to 0.6 of the host's rate, not its Nyquist, 5 -> 6"
 	"source/Audio.cpp|if( rate < 8000 |if( rate > 8000 |--audio|C++: every host rate refused, the bins left at 48 kHz, < -> >"
 	"source/Eidophone.cpp|if( !( hooks & kHookIgnoreHostRate ) )|if(  ( hooks & kHookIgnoreHostRate ) )|--hostfft|C++: the host's rate never handed to earshot, ! -> space"
+	"source/Audio.cpp|if( g_devicesListed )|if(!g_devicesListed )|--construct|C++: the first InitGL never lists the devices (only Rescan would), space -> !"
 	"source/Audio.cpp|else if( value == earshot::deviceKey( earshot::kDefaultDevice ) )|else if( value != earshot::deviceKey( earshot::kDefaultDevice ) )|--device|C++: every device opened as the system default, = -> !"
 	"source/Eidophone.cpp|substepClock       = std::max( 0.0, total - substeps * shaders::kSubstep );|substepClock       = std::max( 0.0, total + substeps * shaders::kSubstep );|--clock|C++: the substep clock keeping what it ran, - -> +"
 )
