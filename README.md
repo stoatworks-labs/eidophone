@@ -45,15 +45,15 @@ the clip and the `Synth 003` WAV as the music, its 225th frame through `--pipe` 
 
 ## Download
 
-**[v0.1.1](https://github.com/stoatworks-labs/eidophone/releases/tag/v0.1.1)** — prebuilt for macOS and Windows. Pick your platform:
+**[v0.1.2](https://github.com/stoatworks-labs/eidophone/releases/tag/v0.1.2)** — prebuilt for macOS and Windows. Pick your platform:
 
 <details>
 <summary><b>macOS</b> — Universal (Apple Silicon + Intel)</summary>
 
 | Build | Download | Size |
 | --- | --- | --- |
-| Universal (Apple Silicon + Intel) · .dmg disk image | [`eidophone-0.1.1-macos-universal.dmg`](https://github.com/stoatworks-labs/eidophone/releases/download/v0.1.1/eidophone-0.1.1-macos-universal.dmg) | 1.3 MB |
-| Universal (Apple Silicon + Intel) · .zip archive | [`eidophone-macos-universal.zip`](https://github.com/stoatworks-labs/eidophone/releases/latest/download/eidophone-macos-universal.zip) | 1.2 MB |
+| Universal (Apple Silicon + Intel) · .dmg disk image | [`eidophone-0.1.2-macos-universal.dmg`](https://github.com/stoatworks-labs/eidophone/releases/download/v0.1.2/eidophone-0.1.2-macos-universal.dmg) | 1.4 MB |
+| Universal (Apple Silicon + Intel) · .zip archive | [`eidophone-macos-universal.zip`](https://github.com/stoatworks-labs/eidophone/releases/latest/download/eidophone-macos-universal.zip) | 1.3 MB |
 
 </details>
 
@@ -62,8 +62,8 @@ the clip and the `Synth 003` WAV as the music, its 225th frame through `--pipe` 
 
 | Build | Download | Size |
 | --- | --- | --- |
-| x64 · .exe installer | [`eidophone-0.1.1-windows-x86_64-setup.exe`](https://github.com/stoatworks-labs/eidophone/releases/download/v0.1.1/eidophone-0.1.1-windows-x86_64-setup.exe) | 396 KB |
-| x64 · .zip archive | [`eidophone-windows-x86_64.zip`](https://github.com/stoatworks-labs/eidophone/releases/latest/download/eidophone-windows-x86_64.zip) | 536 KB |
+| x64 · .exe installer | [`eidophone-0.1.2-windows-x86_64-setup.exe`](https://github.com/stoatworks-labs/eidophone/releases/download/v0.1.2/eidophone-0.1.2-windows-x86_64-setup.exe) | 424 KB |
+| x64 · .zip archive | [`eidophone-windows-x86_64.zip`](https://github.com/stoatworks-labs/eidophone/releases/latest/download/eidophone-windows-x86_64.zip) | 598 KB |
 
 </details>
 
