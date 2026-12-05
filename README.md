@@ -16,8 +16,9 @@
 > through earshot's pitch tracker, puts 65–91% of the plate's energy in that mode. On
 > Resolume's FFT, bins built the way Arena was measured to build them drive the plate at the
 > centre of the bin holding the note, at 48 and at 44.1 kHz (v0.1.1; v0.1.0 was 1.47 semitones
-> flat in Arena). **25** deliberately wrong models and **29** one-character mutants of the
-> shipped GLSL and C++ are all caught. How a grain hops, how powder is carried, and the plate's damping are
+> flat in Arena). **25** deliberately wrong models and **32** one-character mutants of the
+> shipped GLSL and C++ are all caught. v0.1.2 has been loaded in Arena 7.29 on a Mac through its
+> REST API, where all nine of its presets in Resolume's own menu were listed and recalled exactly. How a grain hops, how powder is carried, and the plate's damping are
 > **assumptions**: see [Status](#status).
 
 A Chladni plate with sand on it, sounded by the music, for [Resolume](https://resolume.com)
@@ -135,7 +136,7 @@ None of this is drawn. It's the plate and the sand doing what they do.
 | Group | |
 | --- | --- |
 | **Plate** | Shape (Square, Circle), Size (side or diameter, 10–60 cm), Thickness (0.3–3 mm), Material (Aluminium, Brass, Steel), Drive At (where it's pushed, 0–0.8 of the way from the centre to the edge), Damping (Q, 5–500). |
-| **Audio** | Device ("Resolume FFT (no pitch)", "System default", then your capture devices, remembered by name), Rescan (list the devices again), Gain (how hard the loudest recent passage shakes the plate, 0.5–40 g), Clarity (how sure the pitch tracker must be to call it a note, 0.5–0.99), Bin Law (Linear, Log: how Resolume's FFT bins map to frequency; FFT only), Audio (Resolume's FFT input). |
+| **Audio** | Device ("Resolume FFT (no pitch)", "System default", then your capture devices, remembered by name), Rescan (list the devices again, for every open instance), Gain (how hard the loudest recent passage shakes the plate, 0.5–40 g), Clarity (how sure the pitch tracker must be to call it a note, 0.5–0.99), Bin Law (Linear, Log: how Resolume's FFT bins map to frequency; FFT only), Audio (Resolume's FFT input). |
 | **Grains** | Grain (Sand, Powder, Both), Amount (1,024–262,144 grains), Hop (how far a thrown grain goes, 0.25–4), Air (how strongly powder is carried, 0–100), Pour (strew the grains again). |
 | **View** | View (Fit: the whole plate; Fill: the plate covers the frame), Grain Size (0.5–4 px at 1080 lines), Mix (Over). |
 
@@ -158,20 +159,92 @@ of the music or a microphone, and earshot gives a real pitch. A device that's mi
 an amber rim on the plate; one that's open but silent (no microphone permission gives zeros,
 not an error) a pulsing red one.
 
+**The device list** (v0.1.2) is made once per Resolume session, when the first instance first
+draws (about 150–230 ms, once). Until then a new instance's menu holds only "Resolume FFT (no
+pitch)", "System default" and blank spares; it fills in at the next frame. A device plugged in
+later appears after **Rescan**, which updates every open instance. A composition whose saved
+Device is restored before the list exists stays on Resolume's FFT until the list is made, then
+opens that device by name or shows it Missing (the amber rim).
+
+## Presets in Resolume's preset menu
+
+From v0.1.2 Resolume's own preset menu, the dropdown at the top of the panel, has **five**
+presets for SW Eidophone and **four** for SW Eido Over. Neither plugin has a Preset control of
+its own, so these are Arena-only. SW Eidophone:
+
+- **Brass Disc**: a 30 cm brass circle, Q 60, Gain 15 g, 131,072 grains of fine sand: rings.
+- **Lycopodium Heaps**: the default 40 cm aluminium square with Powder instead of sand, Air 50,
+  Gain 8 g: the powder heaps at the antinodes, the figure's negative.
+- **Fine Steel Lace**: a small, thin steel square (25 cm, 0.5 mm), Q 100, Gain 20 g, all
+  262,144 grains, short hops and the finest grains: thin lines on higher notes.
+- **Off-Centre Drive**: the default square pushed 0.4 of the way to the edge, Q 25, Both:
+  the modes the centre can't ring join in.
+- **Restless Sand**: a 30 cm aluminium square, low Q 15, Gain 30 g, Hop 2: many notes move the
+  sand, and it moves fast.
+
+SW Eido Over:
+
+- **Sand on the Clip**: the default plate with 131,072 grains of larger sand on your clip.
+- **Gold Dust**: a 40 cm aluminium circle with Powder, Air 50, big grains: rings of dust.
+- **Steel Lace**: the small thin steel square of Fine Steel Lace, all 262,144 grains, 1 px
+  grains.
+- **Restless Brass**: a 30 cm brass circle, Q 15, Gain 30 g, Hop 2, Both: busy rings.
+
+There's nothing to install. The first time Arena or Avenue loads the plugins, they write these
+into `Documents/Resolume Arena/Presets/Sources/SW Eidophone/` and `Documents/Resolume
+Arena/Presets/Video Effects/SW Eido Over/` (Avenue's own folders in Avenue). A plugin only
+replaces a preset it wrote and you haven't changed: edit one and yours stays, delete one and it
+stays gone. Delete the folder to get them all back, or set `STOATWORKS_ARENA_PRESETS=off` to
+stop it writing anything. The presets leave **Device**, **Audio**, **Clarity**, **Bin Law** and
+**View** alone, and on SW Eido Over **Mix** and Arena's own Opacity too: which sound drives the
+plate, and how the picture sits in your composition, are yours. Rescan and Pour are buttons and
+are never pressed by a preset. Measured for flashing with the broadcast rule, every preset gave
+**0** flashes a second, over the whole frame and in any third of it.
+
 ## Status
 
-**v0.1.1, 19 November 2026 (v0.1.0 was 18 November), and early days. Run in Resolume only briefly, in
-Arena on a Mac and on a Windows VM; on the Mac Resolume's FFT throws the sand with music playing,
-and no live audio device has ever been opened.** `oxbow probe` reads the bundles as a host does (`SW Eidophone` /
-`ED01` / source, `SW Eido Over` / `ED02` / effect) and `oxbow selftest` renders through each.
-There's a [user guide](docs/USER-GUIDE.md) and a [browser demo](#browser-demo); no OpenFX port
-and no presets.
+**v0.1.2 (December 2026; v0.1.1 was 19 November, v0.1.0 18 November), and early days. Run in
+Resolume only briefly, in Arena on a Mac and on a Windows VM; on the Mac Resolume's FFT throws
+the sand with music playing, and no live audio device has ever been opened.** `oxbow probe`
+reads the bundles as a host does (`SW Eidophone` / `ED01` / source, `SW Eido Over` / `ED02` /
+effect) and `oxbow selftest` renders through each. There's a [user guide](docs/USER-GUIDE.md),
+a [browser demo](#browser-demo) and nine presets in Resolume's own menu; no OpenFX port.
+
+### What v0.1.2 changes
+
+- **SW Eido Over keeps keyed clips' edges.** It now takes and returns premultiplied colour, as
+  Resolume hands an effect its clip: sand over a keyed or transparent clip no longer glows,
+  transparency passes through, and the bright fringe round the plate's rim in Fit is gone.
+  Opaque clips look exactly as before.
+- **No stalls on a slow renderer.** On a software or very slow renderer the grains used to run
+  every substep a frame asked for, each slower than real time, so frames grew and asked for
+  more: on Apple's software renderer a frame took 2.7 s. The plugin now times its own substeps
+  on the GPU (never waiting for the answer) and runs only what fits in a 60 fps frame, so the
+  sand slows instead: 0.13 s a frame there. On a real GPU nothing changes.
+- **Loading.** During this round's testing, a build that listed audio devices in its
+  constructor crashed Arena when the plugin was added (Arena's `instantiateGL` race), and a
+  build that listed them on a background thread hung Arena's plugin scan at startup. v0.1.2
+  lists the devices once, in the first instance's first draw (about 150–230 ms, once per
+  Resolume session); the constructors take microseconds. **v0.1.1, the released version,
+  listed devices in every constructor** (about 146 ms for the first, 25–40 ms for each one
+  after), the same pattern that crashed Arena in testing. Nobody has reported v0.1.1 crashing
+  Arena, but it could; if it ever did for you when adding the plugin, v0.1.2 is the fix.
+- **The device menu** fills in at the first draw and Rescan updates every open instance
+  ([Device](#controls), above).
+- **Resolume's GL state is left as found**, at load and unload as well as on every frame. The
+  log folder is made without a shell. Outside Resolume the plugins write nothing at load;
+  inside it, the first draw also installs the bundled presets.
+- **Presets in Resolume's own menu**: five and four ([above](#presets-in-resolumes-preset-menu)).
+- **A known cost, not fixed:** the first use of each Shape and Material pair in a Resolume
+  session builds that plate's mode table on the GL thread, which holds one frame for
+  84–245 ms on a GPU; later changes take about 50 ms.
 
 ### Measured offline, on macOS
 
 `tools/verify.sh` passes on this machine (Apple Silicon, macOS 26) against a fresh universal
-Release build (19 November 2026, v0.1.1, two and a half minutes). It runs every GL check at **two rasters**,
-1280×720 and 320×180, and seven of them again on **Apple's software renderer** at 320×180.
+Release build (5 December 2026, v0.1.2). It runs every GL check at **two rasters**,
+1280×720 and 320×180, and ten of them again on **Apple's software renderer** at 320×180,
+then checks that the presets compiled into the plugins are the ones `presets/arena.json` says.
 What it establishes:
 
 | check | result |
@@ -189,25 +262,34 @@ What it establishes:
 | `--level` | a steady sine at Gain 5 g settles at **0.943–0.990** × Gain at 45, 429, 444 and 1700 Hz, exactly as the plugin's coarse grid predicts |
 | `--freeze` | 10 s at 0.700 g: **0** of 393,216 grain-readings changed; after 2 s of loud music, 8 s of silence move **0** |
 | `--device` | the menu by name; a device that takes 0.3 s to open never stalls a frame (the next one 0.5 ms); Missing amber and Silent red on the rim; a device found again by name after Rescan; no real device opened |
-| `--alpha` | the Over at Mix 0 returns the clip with **0** of 3,686,400 floats different; its alpha is the grains laid over the clip's, to 2.3e-6; the clip untouched where no grain lies; the source's alpha is 1 |
+| `--alpha` | the Over at Mix 0 returns the clip with **0** of 3,686,400 floats different; its alpha is the grains laid over the clip's, to 2.3e-6; the clip untouched where no grain lies; the source's alpha is 1; (v0.1.2) on a premultiplied clip at alpha 0.5 and 0, every pixel the premultiplied over of sand and powder on the clip, mixed by Mix, and no channel brighter than its alpha (v0.1.1's code put up to 974,382 channels over their alpha at alpha 0) |
 | `--splat` | the density the picture is drawn from against a CPU replica of GL's point rule: every grain once, at its place, to 0.12–0.27% of the mass (Apple's software renderer, 10 subpixel bits and float blending: 0.0005%) |
-| `--clock`, `--resize`, `--state`, `--redraw` | at a 499,000,000 ms host clock the frames stay 1/60 s apart to 6e-11 s; a raster change mid-run is **0 bytes** different from a fresh instance; the host's GL state comes back; a repeated host time runs no substep |
+| `--clock`, `--resize`, `--state`, `--redraw` | at a 499,000,000 ms host clock the frames stay 1/60 s apart to 6e-11 s; a raster change mid-run is **0 bytes** different from a fresh instance; the host's GL state comes back, its program and its textures on units 0–2 included (v0.1.2; v0.1.1 left 24 bindings wrong); a repeated host time runs no substep |
+| `--repeat` | (v0.1.2) 90 frames drawn three times each at one host time, as Resolume draws for its preview, output and thumbnails, against once: **0** floats of the picture different, the same substeps, both plugins, on a tone and on Resolume's FFT |
+| `--initstate` | (v0.1.2) the host's vertex array, buffer, program, active unit and textures on units 0–2 the same after InitGL and DeInitGL as before, both plugins (v0.1.1 left the vertex array and buffer changed at InitGL) |
+| `--construct` | (v0.1.2) seven constructors, both plugins, with a scripted 150 ms device list: the first **0.076 ms**, later ones 0.012 ms, **0** lists by a constructor, nothing written; the first InitGL lists once, makes the log folder, and every menu gets the devices; a saved Device waits on the host FFT, then opens by name or shows Missing; Rescan reaches every instance. v0.1.1's code lists in all five constructors and fails it |
+| `--governor`, `--worstframe` | (v0.1.2) the substep cap follows a substep's measured GPU cost; on Apple's software renderer at 262,144 grains a frame takes about **0.13 s** (v0.1.1's slowest: **2680 ms**, 32 substeps every frame); on this GPU the slowest frame 2 ms, the same substeps as before |
+| `--vote` | (v0.1.2) SetTime in milliseconds on the wall clock's pace, as Resolume sends it, through the four-frame vote on the clock's unit and the switch off the wall clock |
+| `--scan` | (v0.1.2) what Arena's plugin scan does to both built bundles (dlopen, initialise, deinitialise, dlclose at once), with real CoreAudio and a 20 s watchdog: no call waits on anything and every image unloads (the slowest dlclose 0.14 ms) |
 | `--names`, `--cues` | 24 and 25 parameters (23 and 24 before the About block's User guide button), within FFGL's 16 characters, unique, the About block last; a cue sheet ramps and steps them |
 | `--pipe` | both plugins: 2.5 frames in, exactly 2 out; a closed stdout (`\| head -c 1`) exits 1, not 141 |
 | `--negative` | **25** deliberately wrong models, **25** caught |
-| mutation | **29** one-character mutants of the shipped GLSL and C++, **29** caught |
+| mutation | **32** one-character mutants of the shipped GLSL and C++, **32** caught |
+| Arena presets | the preset files compiled into both plugins agree with `presets/arena.json` |
 | `tools/sweep.py` | all **17** controls of the source and **18** of the Over that have pixels measurably change the picture |
 | shaders | all 7 compile through `glslc`, not merely through Apple's driver |
 | the bundles | both universal (`x86_64 arm64`), export `plugMain`, ad-hoc sign; `oxbow` reads their name, id and type and renders through both |
 
 Render cost, GPU time by `GL_TIME_ELAPSED`, median after warm-up, every grain thrown, from
-verify.sh's run on 18 November 2026 on an M4 Max shared with other work. At the defaults
-(65,536 grains) the source takes **0.26 ms** at 720p, **0.31 ms** at 1080p and **0.61 ms** at
-4K; the Over **0.28**, **0.41** and **0.87 ms**. At 1080p the most grains Amount allows
-(262,144) take 0.64 ms, 16,384 take 0.23, and Both 0.35: inside a
+verify.sh's run on 5 December 2026 (v0.1.2) on an M4 Max shared with other work. At the
+defaults (65,536 grains) the source takes **0.27 ms** at 720p, **0.31 ms** at 1080p and
+**0.61 ms** at 4K; the Over **0.28**, **0.41** and **0.89 ms**. At 1080p the most grains
+Amount allows (262,144) take 0.63 ms, 16,384 take 0.23, and Both 0.34: inside a
 60 fps frame with room to spare at any setting. The grain update (8 substeps a frame over
 every grain) is most of it below 4K and is the same at any raster. macOS
-figures only, on one GPU.
+figures only, on one GPU. The first use of each Shape and Material pair in a session also
+builds a mode table on the GL thread, a one-off 84–245 ms on this GPU (about 50 ms for later
+changes).
 
 **Resolume's demo clips.** All 18 of the AV clips this Mac has went through the source with
 their own WAVs, and through the Over with their own clips, for 7.5 s each at 640×360 by
@@ -229,7 +311,8 @@ peak.
   the 25 declared), SW Eidophone as a source with its **24**, each with its declared defaults
   and the About line `Eidophone v0.1.0 - MIT - Stoatworks Labs, stoatworks-labs.com`. The
   Device menu starts with "Resolume FFT (no pitch)", then "System default" and the Mac's own
-  devices: the plugin lists them for its menu when it loads, and opened none (no capture line
+  devices: the plugin lists them for its menu when it loads (v0.1.0 and v0.1.1 in every
+  constructor; v0.1.2 once, at the first draw), and opened none (no capture line
   in its log) and no microphone prompt appeared.
 - **In silence nothing moves, exactly.** Two snapshots 2 s apart were identical, for each
   plugin. Mix 0 on the Over was identical to the bare card. The source covered the blue layer
@@ -278,6 +361,11 @@ peak.
   recorded inert. Arena's log was clean and it survived the run. The MSVC build has no
   warnings, and `tools/wincheck.ps1` loads each DLL as a host does and reads back its 24 and
   25 parameters.
+- **v0.1.2 in Arena 7.29 on the Mac** (5 December 2026), through its REST API only: both
+  plugins load; all nine presets in Resolume's own menu (five and four) were listed and
+  recalled exactly, and each was drawn as a still on a test picture. The stills had no sound,
+  so the sand lay evenly strewn in each; nobody has watched v0.1.2 moving in Arena.
+- **v0.1.2 on Windows:** WINDOWS_PENDING.
 - It has never been in a show, and nothing was timed inside Resolume.
 
 ### Not established
@@ -309,6 +397,11 @@ peak.
   times as long. Hop scales every hop; whether the default should rise with pitch is open.
 - **The Over's sand reads sparse** in Fill at the default Amount (65,536 grains over the whole
   frame); more grains cost little (Render cost, above).
+- **The first Shape and Material change holds a frame.** The first use of each pair in a
+  session builds its mode table on the GL thread (84–245 ms on this GPU; later changes about
+  50 ms). Not fixed in v0.1.2.
+- **The presets have been seen only as stills.** Arena recalled every one exactly, but each
+  was drawn without sound, so nobody has seen what figures they draw to music in Arena.
 - **Two published values are left out, unexplained.** Iguchi's 65.3680 (SS-A, ν 0.3) has no
   counterpart anywhere in the converged spectrum, and Leissa's Table 4.67 "more precise upper
   bounds" column (ref 4.76) lies below converged values. Both are excluded from `--modes`.
@@ -363,9 +456,11 @@ OXBOW=/path/to/oxbow tools/verify.sh
 
 That's the whole lot: shader hygiene and `glslc`, the earshot snapshot, a fresh universal
 build with no warnings, both bundles' architecture, plist and ad-hoc signature, a host's
-view of them through `oxbow`, every check at two rasters and seven on the software
-renderer, the pipe, the negative controls, the mutants, the sweep for dead controls and the
-render cost. No step opens an audio device. `CLAUDE.md` lists the checks one by one.
+view of them through `oxbow`, every check at two rasters and ten on the software
+renderer, the pipe, the negative controls, the mutants, the sweep for dead controls, the
+Arena presets and the render cost. No step opens an audio device (`--scan` loads the built
+bundles with the real CoreAudio underneath, as Arena does). `CLAUDE.md` lists the checks one
+by one.
 
 Render a frame of your own:
 

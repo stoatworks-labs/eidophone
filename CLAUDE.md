@@ -49,9 +49,10 @@ departs from it.
   greps, `glslc`, the submodule pin, the earshot snapshot against SNAPSHOT, AGENTS.md and an
   earshot checkout (`EARSHOT`, default `~/Projects/resolume/earshot`), a fresh universal
   build in `build-verify` with no warnings, both bundles through lipo, nm, plist, ad-hoc
-  signature, `oxbow probe` and `selftest`; every check below;
-  seven on Apple's software renderer; `--offline`; `--pipe` for both; the negative controls;
-  29 mutants; the sweep; the bench): about two and a half minutes on this Mac.
+  signature, `oxbow probe` and `selftest`; every check below (28 on the GPU, 140 checks);
+  ten on Apple's software renderer (30 checks); `--offline`; `--pipe` for both; the negative
+  controls; 32 mutants; the sweep; "Arena presets"; the bench): all green on 2026-12-05
+  (v0.1.2).
 - **Set `OXBOW`** to a built `oxbow` binary. verify.sh fails without it, never "skipped".
   Build it out of tree: `cmake -S ~/Projects/resolume/oxbow -B <scratch>/oxbow-build &&
   cmake --build <scratch>/oxbow-build` (never inside ~/Projects).
@@ -76,16 +77,37 @@ departs from it.
 - **The rest**: `--device` (the menu by name, opens off the render thread, the rim cues),
   `--alpha`, `--redraw`, `--clock` (a 499,000,000 ms host clock), `--resize`, `--state`,
   `--names` (no GL), `--cues` (no GL).
+- **Loading and the host** (v0.1.2): `--repeat` (90 frames drawn three times at one host
+  time, as Resolume's preview, output and thumbnails do, against once: 0 floats differ),
+  `--initstate` (the host's VAO, buffer, program, active unit and units 0–2's 2D and 2D-array
+  bindings across InitGL and DeInitGL), `--construct` (seven instances of both plugins on a
+  scripted 150 ms device list: the first constructor's budget and the later ones', 0 lists
+  by a constructor, nothing written before InitGL; the first InitGL lists once and makes the
+  log folder; a saved Device before the list; Rescan into every instance), `--governor` (the
+  substep cap from a substep's measured cost, 320x180), `--worstframe` (the slowest frame on
+  the wall clock at 262,144 grains), `--vote` (SetTime in ms on the wall clock's pace through
+  the unit vote and the switch, timed from when the previous frame's time was taken, so a
+  loaded machine doesn't fail it), `--scan` (dlopen both built bundles, FF_INITIALISE_V2,
+  FF_DEINITIALISE, dlclose at once, as Arena's plugin scan does, with the real CoreAudio
+  underneath and a 20 s watchdog).
 - `--offline` runs the no-GL checks and their negatives (what CI would run).
 - The checks can fail: `./build/edtest --negative` (25 wrong models), `tools/mutate.sh`
-  (29 one-character mutants, each built arm64-only and run at 320x180 under a 300 s alarm).
+  (32 one-character mutants, each built arm64-only and run at 320x180 under a 300 s alarm).
 - No dead controls: `python3 tools/sweep.py --build build` (both plugins; `--bare` drops
   the per-control contexts and lists the controls that only act with another one set).
 - Render cost: `./build/edtest --bench` (720p, 1080p and 4K at the defaults; 16,384 and
   262,144 grains; Both; the Over).
 - `EDTEST_RENDERER=software` runs any of it on Apple's software renderer (slow: every GL
   check passed there on 2026-11-16 at 320x180, about eight minutes in all, so verify runs
-  `state threshold hop splat alpha redraw clock`).
+  `state threshold hop splat alpha redraw clock initstate governor worstframe`). The
+  substep governor is off in these except `--governor` and `--worstframe`.
+- **Arena presets**: edit `presets/arena.json`, then run `python3 arena_presets.py build
+  <repo>` from `~/Projects/infrastructure/stoatworks-backend/resolume-presets` to write
+  `presets/arena/**.xml`. Those are compiled in by `cmake/ArenaPresets.cmake` and installed by
+  `source/ArenaPresets.cpp` at the first InitGL inside Arena or Avenue. verify.sh's "Arena
+  presets" step runs `build . --check` (skipped, loudly, with no backend checkout).
+  `arena_presets.py harvest` re-reads the control list from a running Arena into
+  `presets/arena-schema.json`.
 - `ED_DEBUG=1` prints the hop's per-step means, the nodal check's worst grain and the
   splat's sums.
 - Browser demo (`demo/`, AGENTS.md "Browser demo"): after ANY change under `source/` or
@@ -115,9 +137,20 @@ departs from it.
 - **Grains** are a 512² RGBA32F ping-pong state (x, y, a/g, kind), updated in 1/480 s
   substeps (at most 32 a frame), PCG-hashed per (grain, substep); splatted as whole-pixel
   point squares with an anti-aliased disc into an RG16F density at the output raster.
+- **The substep governor** (v0.1.2): GL_TIME_ELAPSED around the substeps, read only when
+  available (never waited on), gives a cost per grain texel; a frame runs at most 1/60 s of
+  GPU time's worth (never fewer than one). Off where there are no timer queries (OpenGL ES /
+  WebGL2: the browser demo).
+- **The Over is premultiplied in and out** (v0.1.2): Resolume hands an effect premultiplied
+  colour and reads its output so. A source's output is read as straight alpha (it is opaque).
+- **Nothing slow or threaded in a constructor or a static.** The device list and the preset
+  installer run in the first InitGL; constructors take microseconds (`--construct`). AGENTS.md
+  "Loading" says why.
 - All host parameters are 0..1 and mapped in `Controls.cpp`; options hold the element
   index; Pour and Rescan act on the rising edge. Device's elements are filled at run time
-  (earshot's device list), valued by `deviceKey(name)`.
+  (earshot's device list, made once per process by the first InitGL; an earlier instance
+  takes it in at its next frame or parameter; Rescan lists again for every instance), valued
+  by `deviceKey(name)`.
 - GLSL reserved words (`patch sample input output filter common active half layout flat
   packed`, `noise1`–`noise4`) must not be identifiers, nor `far`, `near` or `M_PI`;
   `verify.sh` greps for them.
@@ -148,11 +181,15 @@ departs from it.
   drawing controls (2026-11-18), and Resolume's FFT threw the sand with `Beat 001.wav` playing
   on the layer below (2026-11-19; the first day's `Beat 001.mov` has no sound track), and v0.1.1
   drove the plate at the bin's own centre there (a 1312.5 Hz tone at 1312.5 Hz; v0.1.0 read
-  every bin 1.47 semitones flat). On Windows it
-  has run only in win-lab's Arena (no GPU, no sound device), through the fleet's gate. No
-  real capture device has fed it.
-- No OpenFX port, no presets. The user guide is `docs/USER-GUIDE.md`; the browser demo is
-  `demo/`.
+  every bin 1.47 semitones flat). v0.1.2 (2026-12-05): Arena 7.29 on the Mac loaded both
+  over its REST API, listed and recalled all nine presets exactly and drew each as a still
+  (no sound, so the sand lay evenly); no more than that. On Windows it
+  has run only in win-lab's Arena (no GPU, no sound device), through the fleet's gate
+  (v0.1.1 and earlier; v0.1.2: WINDOWS_PENDING). No real capture device has fed it.
+- The first use of each Shape/Material pair in a process builds its mode table on the GL
+  thread (84–245 ms on the GPU; later changes ~50 ms). Known, not fixed.
+- No OpenFX port and no Preset control; nine Arena-only presets (five source, four Over).
+  The user guide is `docs/USER-GUIDE.md`; the browser demo is `demo/`.
 
 ## Diagnostics
 
@@ -161,7 +198,8 @@ departs from it.
     ~/Library/Logs/eidophone/eidophone.YYYY-MM-DD.log
     %LOCALAPPDATA%\eidophone\logs\eidophone.YYYY-MM-DD.log
 
-`EIDOPHONE_LOG_DIR` overrides the folder. Every capture-state change is logged with
+`EIDOPHONE_LOG_DIR` overrides the folder. The folder is made by the first InitGL with
+mkdir(2), one component at a time (no shell, never in a constructor). Every capture-state change is logged with
 earshot's status string; the host's audio rate once per change ("host audio at 48000 Hz:
 Resolume's FFT bins are 375.0 Hz each"); and on Resolume's FFT, a note held for a second
 ("Resolume FFT note held 1 s: bin 3, 1312.5 Hz (Linear, bins on a 48000 Hz axis)"), once per

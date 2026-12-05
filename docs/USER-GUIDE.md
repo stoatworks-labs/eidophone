@@ -20,7 +20,7 @@ square round the middle](eidophone.png)
 *One frame of SW Eidophone on its defaults, from the offline harness, not captured from
 Resolume: Resolume's bundled `Beat 001` music, 7.5 s in.*
 
-> **Before you rely on this:** it's at **v0.1.1**, the second release, and early days. What's
+> **Before you rely on this:** it's at **v0.1.2**, the third release, and early days. What's
 > established is established offline, on an Apple Silicon Mac (macOS 26), by a harness that
 > drives the plugins' own classes in a headless GL context, at two rasters and partly on Apple's
 > software renderer, and feeds them music through the same path a device would use. The square
@@ -28,7 +28,7 @@ Resolume: Resolume's bundled `Beat 001` music, 7.5 s in.*
 > published bounds; the round plate's agree with an independent solver to 6.6 × 10⁻¹⁰. Over
 > 757,980 grain-steps where the plate's acceleration was under g, no grain moved at all; over
 > 4,484,878 above it, every one did. Driven in one mode, all the sand settles on that mode's
-> nodal lines. Twenty-five models that are wrong on purpose and twenty-nine one-character changes
+> nodal lines. Twenty-five models that are wrong on purpose and thirty-two one-character changes
 > to the shipped code are all caught. On Resolume's own sound analysis, a tone at the centre of
 > one of its bands now drives the plate at that tone's pitch, at 48 kHz and at 44.1 kHz (v0.1.0
 > read every band 1.47 semitones flat in Arena).
@@ -37,7 +37,9 @@ Resolume: Resolume's bundled `Beat 001` music, 7.5 s in.*
 > controls that need sound weren't tried), and in Arena 7.29.0 on a Mac, where both plugins
 > showed every control, drew, held perfectly still in silence, and threw their sand to a demo
 > drum loop on Resolume's own sound analysis (see
-> [Where the sound comes from](#where-the-sound-comes-from)). It has **never been in a show** and **never
+> [Where the sound comes from](#where-the-sound-comes-from)). v0.1.2 has been loaded in Arena 7.29
+> on a Mac through its REST API, where every preset in Resolume's own menu was listed and
+> recalled exactly and drawn as a still; on Windows: WINDOWS_PENDING. It has **never been in a show** and **never
 > been driven by a real audio input**: every sound it has heard was fed to it from a file.
 > How a grain hops, how powder is carried and how much the plate is damped are **assumptions**,
 > not measurements. Try it on a spare layer before you put it in a show.
@@ -168,7 +170,15 @@ and 861 Hz). The plugin's log names the band and frequency once a note has held 
 The rest of the menu is **"System default"** and then your capture devices, each remembered by
 **name**, so a composition opened on another day or machine finds the same device if it's
 there. With a device, earshot, the fleet's audio library inside the plugin, gives a real pitch
-and the plate follows the notes. **Rescan** lists the devices again after you plug one in.
+and the plate follows the notes. **Rescan** lists the devices again after you plug one in, and
+from v0.1.2 every open instance of both plugins gets the new list.
+
+From v0.1.2 the devices are listed once per Resolume session, when the first instance first
+draws (it takes about 150–230 ms, once). Until then a new instance's menu shows only
+"Resolume FFT (no pitch)", "System default" and blank spares; the rest fills in at the next
+frame. If a composition you open had a device chosen, the plugin stays on Resolume's FFT until
+the list is made, then opens that device by name, or shows it Missing (the amber rim) if it
+isn't there.
 
 **The rim tells you** when a device isn't delivering:
 
@@ -292,8 +302,56 @@ still shows on it, so sand can lie on a transparent part of a DXV clip. **Mix** 
 the bare clip: at 0 it's the clip exactly. In Arena on a Mac, Mix 0 was identical to the bare
 clip, and the sand showed over a fully transparent part of the clip as expected.
 
+From v0.1.2 it takes and returns premultiplied colour, which is how Resolume hands an effect
+its clip and reads what comes back. Sand over a keyed or transparent clip no longer glows,
+the clip's transparency passes through untouched where no grain lies, and the bright fringe
+round the plate's rim in Fit is gone. On an opaque clip nothing changes.
+
 The Over draws the same plate and grains as the source, and every control above acts on it the
 same way.
+
+---
+
+## Presets in Resolume's preset menu
+
+From v0.1.2 Resolume's own preset menu, the dropdown at the top of the plugin's panel, has
+**five** presets for SW Eidophone and **four** for SW Eido Over. Neither plugin has a Preset
+control of its own, so these live only in Resolume's menu.
+
+SW Eidophone:
+
+- **Brass Disc**: a 30 cm brass circle, Q 60, Gain 15 g, 131,072 grains of fine sand: rings.
+- **Lycopodium Heaps**: the default 40 cm aluminium square strewn with Powder instead of sand,
+  Air 50, Gain 8 g: the powder heaps where the plate moves most, the figure's negative.
+- **Fine Steel Lace**: a small, thin steel square (25 cm, 0.5 mm), Q 100, Gain 20 g, all
+  262,144 grains, short hops and the finest grains: thin lines, on higher notes.
+- **Off-Centre Drive**: the default square pushed 0.4 of the way to the edge, Q 25, sand and
+  powder both: modes the centre can't ring join in.
+- **Restless Sand**: a 30 cm aluminium square, Q 15, Gain 30 g, Hop 2: many notes move the
+  sand, and it moves fast.
+
+SW Eido Over:
+
+- **Sand on the Clip**: the default plate with 131,072 grains of larger sand on your clip.
+- **Gold Dust**: a 40 cm aluminium circle strewn with Powder, Air 50, big grains: rings of
+  dust on the clip.
+- **Steel Lace**: the small thin steel square of Fine Steel Lace, all 262,144 grains, 1 px
+  grains.
+- **Restless Brass**: a 30 cm brass circle, Q 15, Gain 30 g, Hop 2, sand and powder both:
+  busy rings.
+
+There's nothing to install. The first time Arena or Avenue loads the plugins, they write these
+into `Documents/Resolume Arena/Presets/Sources/SW Eidophone/` and `Documents/Resolume
+Arena/Presets/Video Effects/SW Eido Over/` (Avenue's own folders in Avenue). A plugin only
+replaces a preset it wrote and you haven't changed: edit one and yours stays, delete one and
+it stays gone. Delete the whole folder to get them all back. Set
+`STOATWORKS_ARENA_PRESETS=off` to stop it writing anything.
+
+The presets leave **Device**, **Audio**, **Clarity**, **Bin Law** and **View** alone, and on
+SW Eido Over **Mix** and Arena's own Opacity too: what drives the plate and how the picture
+sits in your composition stay yours. **Rescan** and **Pour** are buttons, and no preset presses
+them. Each preset was measured for flashing (below): **0** flashes a second, over the whole
+frame and in any third of it.
 
 ---
 
@@ -308,7 +366,9 @@ same way.
   so the plate's peak acceleration at the loudest passage is Gain. Each mode answers as a damped
   oscillator at Q, solved exactly over each step, so the frame rate doesn't change the plate.
 - **The grains** each take a step every 1/480 s on the GPU (eight a frame at 60 fps; below
-  15 fps the excess is dropped and the sand slows). Where the plate under a grain
+  15 fps the excess is dropped and the sand slows). From v0.1.2 the plugin also times its own
+  steps on the GPU and runs no more a frame than fit in a 60 fps frame, so on a slow or
+  software renderer the sand slows instead of stalling Resolume. Where the plate under a grain
   accelerates less than g, it stays exactly where it is. Where it accelerates more, the grain is
   launched at Newton's speed, lands a short random hop away, and drifts toward where the plate
   moves less. Powder is carried along the air current toward the antinodes instead.
@@ -331,6 +391,8 @@ clips with music, 7.5 s each:
 - **SW Eido Over**, 6 settings on each clip: **none over the line**. The Over never took a clip
   over it; the worst seen was the bare clip's own rate (Beat 002), and the most it raised a clip
   was from nothing to two flashes a second.
+- **The nine presets in Resolume's menu** (v0.1.2): **0** flashes a second for every one, over
+  the whole frame and in every third of it.
 
 So no photosensitivity warning is needed for the plugin as measured. Two things are still
 yours to judge: **pressing Pour rapidly** strews the whole plate again each time (four presses
@@ -347,15 +409,26 @@ time per frame, median after a warm-up, every grain thrown:
 
 | | 720p | 1080p | 4K |
 | --- | --- | --- | --- |
-| SW Eidophone, the defaults (65,536 grains) | 0.26 ms | 0.31 ms | 0.61 ms |
-| SW Eidophone, 262,144 grains | 0.60 ms | 0.64 ms | |
+| SW Eidophone, the defaults (65,536 grains) | 0.27 ms | 0.31 ms | 0.61 ms |
+| SW Eidophone, 262,144 grains | 0.60 ms | 0.63 ms | |
 | SW Eidophone, 16,384 grains | 0.19 ms | 0.23 ms | |
-| SW Eidophone, Grain Both | 0.27 ms | 0.35 ms | |
-| SW Eido Over, the defaults | 0.28 ms | 0.41 ms | 0.87 ms |
+| SW Eidophone, Grain Both | 0.27 ms | 0.34 ms | |
+| SW Eido Over, the defaults | 0.28 ms | 0.41 ms | 0.89 ms |
 
-The grain update is most of it below 4K and is the same at any raster. The plate's oscillators
-run on the CPU and are tiny. Nothing was timed inside Resolume or on Windows, and a small GPU
-is another matter.
+(v0.1.2, 5 December 2026.) The grain update is most of it below 4K and is the same at any
+raster. The plate's oscillators run on the CPU and are tiny. Nothing was timed inside Resolume
+or on Windows, and a small GPU is another matter.
+
+**On a slow or software renderer** v0.1.1 could stall Resolume: each step cost more than the
+time it stood for, so frames grew and asked for more steps (2.7 s a frame on Apple's software
+renderer at the most grains). From v0.1.2 the sand slows instead: 0.13 s a frame there. On a
+real GPU nothing changes.
+
+**The first change of Shape or Material holds one frame.** The first time each Shape and
+Material pair is used in a Resolume session, the plugin builds that plate's mode table on
+Resolume's drawing thread: one frame takes 84–245 ms on this GPU. Later changes take about
+50 ms. It's a known cost, not yet fixed: pick the plate before the show, or try the presets
+you'll use once before going live.
 
 ---
 
@@ -386,6 +459,21 @@ modes up into range.
 **The Over's sand is too thin to see.** Raise Amount or Grain Size: in Fill the same grains are
 spread over about three and a half times the screen.
 
+**The Device menu shows only "Resolume FFT (no pitch)" and "System default".** The instance
+hasn't drawn yet: from v0.1.2 the devices are listed at the first draw, and the menu fills in at
+the next frame. A device plugged in since then appears after **Rescan**.
+
+**Arena crashed the moment I added it.** v0.1.1, the released version before this one, listed
+the audio devices in every new instance's constructor (about 146 ms for the first). During
+v0.1.2's testing, a build that did that crashed Arena when the plugin was added, in Arena's own
+start-up of a new effect. Nobody has reported v0.1.1 itself doing so, but it could; v0.1.2's
+constructors take microseconds. If it still happens on v0.1.2, it's a bug worth reporting, with
+the log.
+
+**The picture hitches when I change Shape or Material.** The first use of each pair builds the
+plate's modes (see [Performance](#performance)); the next change to a pair already used is
+quicker.
+
 **The plugin draws nothing.** That's what a shader that won't compile looks like. The log has the
 error:
 
@@ -393,6 +481,8 @@ error:
 macOS    ~/Library/Logs/eidophone/eidophone.YYYY-MM-DD.log
 Windows  %LOCALAPPDATA%\eidophone\logs\eidophone.YYYY-MM-DD.log
 ```
+
+The folder is made the first time an instance draws, not when the plugin is merely scanned.
 
 **Which note is Resolume's FFT driving?** The same log says. When the plugin loads it records the
 audio rate Resolume reports, such as "host audio at 48000 Hz: Resolume's FFT bins are 375.0 Hz
@@ -405,7 +495,8 @@ records the band and the frequency the plate is being driven at, such as "Resolu
 ## Known limits
 
 - **Run in Resolume only briefly**, in Arena 7.27.1 on Windows (software rendering, no sound
-  device) and Arena 7.29.0 on a Mac. Nothing is known yet about a whole show, how it performs in
+  device; v0.1.1 and earlier; v0.1.2: WINDOWS_PENDING) and Arena 7.29.0 on a Mac (v0.1.2 only
+  through Arena's REST API, its presets recalled and drawn as stills with no sound). Nothing is known yet about a whole show, how it performs in
   Resolume, or a real audio input: every sound it has heard was fed to it from a file, never
   captured.
 - **Inside Resolume it has moved only to Resolume's demo stems**, on Resolume's own sound
@@ -425,6 +516,8 @@ records the band and the frequency the plate is being driven at, such as "Resolu
 - **The default plate's lowest mode (near 37.5 Hz) is under earshot's 40 Hz floor**, so a device
   can't ring it; only Resolume's FFT or a note's overtones can.
 - **The Over's sand reads sparse** in Fill at the default Amount.
+- **The first change of Shape or Material holds a frame** (84–245 ms on a Mac's GPU, once per
+  pair per session; later about 50 ms). Not fixed in v0.1.2.
 - **One note at a time.** Chords aren't separated: the pitch tracker gives one note.
 - **Assumptions, not measurements:** how a grain hops (the hop's length and its drift toward the
   nodal lines; only the threshold and the launch speed are Newton's), how powder is carried, the
@@ -437,7 +530,8 @@ records the band and the frequency the plate is being driven at, such as "Resolu
   "more precise upper bounds" column (ref 4.76), which lies below converged values.
 - **The inspector shows slider positions**, not centimetres or g. This guide gives the ranges and
   where the middle of each slider is.
-- **No presets** and no OpenFX version.
+- **No Preset control** on the plugins themselves (the nine presets are in Resolume's own menu)
+  and no OpenFX version.
 
 ---
 

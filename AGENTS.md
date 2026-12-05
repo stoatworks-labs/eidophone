@@ -78,12 +78,16 @@ tones, and `earshot::testing::CaptureBackend` so no step of the harness opens a 
   corner arcs for Bass. Judged by eye on contact sheets (`d0`–`d6`, then the full pass below).
 - **The Over's alpha is the grains laid over the clip's alpha** (Porter–Duff over,
   premultiplied), mixed by Mix: sand over the plate's surface (mask · a_clip), powder over
-  that, so A = c_p + (1 − c_p)(c_s + (1 − c_s)·mask·a_clip), and out = mix(clip, (C/A, A),
-  Mix). The spec's max(plateMask · a_clip, coverage) is not how two layers stack: a grain of
+  that, so A = c_p + (1 − c_p)(c_s + (1 − c_s)·mask·a_clip), and out = mix(clip, (C, A),
+  Mix), premultiplied (v0.1.2: the clip comes in premultiplied, as Resolume hands an effect
+  its input, and goes out premultiplied, as it reads an effect's output; v0.1.1 treated the
+  clip as straight and returned C/A, so sand over a keyed or transparent clip glowed and Fit's
+  anti-aliased rim showed a bright fringe). The spec's max(plateMask · a_clip, coverage) is not how two layers stack: a grain of
   coverage 0.5 on a clip at alpha 0.3 is 0.65 opaque, not 0.5. So sand on a transparent part
   of a DXV clip stays visible, the rest of the clip keeps its own alpha, outside the plate is
   transparent, the shadow darkens the surface without adding alpha, and Mix 0 is the clip
-  bit for bit. Checked by `--alpha` on a flat 0.3 alpha (to 2.3e-6) and by eye on
+  bit for bit. Checked by `--alpha` on a flat 0.3 alpha (to 2.3e-6), on premultiplied clips at
+  alpha 0.5 and 0 (no channel over its alpha; v0.1.1 put 974,382 over at alpha 0), and by eye on
   Resolume's `Metalive 01` (DXV with alpha): the alpha still is the clip's shape plus the
   sand.
 - **View: Fit for the source, Fill for the Over** (the spec's). In Fill the square plate is
@@ -182,6 +186,35 @@ tones, and `earshot::testing::CaptureBackend` so no step of the harness opens a 
   configure landed. It reads it after.
 - **mutate.sh splits its table on `|`**, so a mutant whose target holds `||` was cut short and
   "survived". The target is now a substring with no `|` in it.
+- **Never start a thread from a plugin constructor or a static** (v0.1.2). Arena's plugin scan
+  dlopens each bundle, initialises, deinitialises and dlcloses it at once. dlclose holds
+  dyld's loader lock while static destructors run; a static that waits on a future whose
+  thread is inside CoreAudio (which wants that lock) deadlocks, and Arena hangs at startup.
+  Detaching instead runs code from an unloaded image. A build that listed devices on a
+  background thread did exactly this. `--scan` (real CoreAudio, 20 s watchdog) guards it.
+- **Never do slow work in a constructor** (v0.1.2). Arena constructs an instance and races it
+  in `instantiateGL`; a build that listed audio devices in the constructor crashed Arena in
+  `instantiateGL` when the plugin was added. v0.1.1 (released) listed in every constructor,
+  ~146 ms the first and 25–40 ms each later one on real CoreAudio; it was never seen to crash,
+  but it is the same pattern. Slow work goes in the first InitGL: the device list (~150–230 ms,
+  once per process), the preset installer, the log folder. `--construct` holds the
+  constructors to their budgets (the first and the later ones) and to 0 lists.
+- **A slow renderer fed itself** (v0.1.2). The grains run as many 1/480 s substeps as dt
+  holds, up to 32; where one substep costs more GPU time than 1/480 s, frames grow, dt grows,
+  more substeps run, until every frame runs 32 (Apple's software renderer, 262,144 grains:
+  2.7 s a frame). The governor caps a frame at 1/60 s of measured GPU time: 0.13 s a frame
+  there, nothing changed on a real GPU. **OpenGL ES (WebGL2) has no TIME_ELAPSED queries**, so
+  the governor is off in the browser demo.
+- **The host's GL state, at InitGL and DeInitGL too** (v0.1.2). `GLState` saved the per-frame
+  bindings but not the program or units 0–2 (2D and 2D-array), and nothing guarded InitGL and
+  DeInitGL: v0.1.1 left the host's VAO and array buffer changed at InitGL and 24 bindings
+  wrong across a frame. `--initstate` and `--state` hold it.
+- **`--vote` failed on a loaded machine**: it timed each frame from the start of the previous
+  frame, so a slow harness looked like a host in seconds. It now times from when the previous
+  frame's time was taken.
+- **The log folder came from `std::system("mkdir -p …")`**: a shell from inside Resolume, in a
+  constructor. Diag now makes it with mkdir(2), one component at a time, at the first InitGL
+  (`--construct` runs it under a home with a quote and a space in its name).
 
 ## Verified, and assumed
 
@@ -233,7 +266,7 @@ green, 2 min 2 s) and the checks' own output. The grain checks give the same num
 - redraw 0 substeps at an unchanged host time; clock dt to 6.2e-11 s at 499,000,000 ms;
   resize 0 bytes, both plugins, two shapes; state 0 wrong; names 23 and 24 parameters; cues;
 - `--pipe`, `--film`, a bad cue and a bad option refused, `| head -c 1` exits 1, both;
-- 21 negative controls, 26 mutants (v0.1.1: 25 and 29), 0 dead controls (17 + 18 swept), 7 shaders through
+- 21 negative controls, 26 mutants (v0.1.1: 25 and 29; v0.1.2: 25 and 32), 0 dead controls (17 + 18 swept), 7 shaders through
   glslc, both bundles universal and read by `oxbow` (`SW Eidophone`/`ED01`/source,
   `SW Eido Over`/`ED02`/effect) with `oxbow selftest` passing.
 
@@ -303,12 +336,70 @@ semitones flat** (× 0.919): a tone at 1312.5 Hz, bin 3's centre, drove the plat
   motion; `Beat 001.wav` 18 and 11 of 19 at 12 g, 19 and 15 at 40 g; `Bass 001.wav` 13 and 13
   at 12 g, 16 and 15 at 40 g; silence, cleared, Local, External 0.
 
+## Loading, the device list and the governor (v0.1.2)
+
+- **The device list is the process's.** The first InitGL in a process lists the devices once,
+  on the calling thread (about 150–230 ms on real CoreAudio; `--construct` scripts 150 ms and
+  measured 174 ms for two InitGLs); later instances pick the list up. An instance made before
+  that (Arena's scan prototype, the first instance) shows "Resolume FFT (no pitch)", "System
+  default" and the "(none)" spares, and takes the list in at its next frame or parameter
+  (`Poll`). A Device value restored before the list exists is held on the host FFT, then
+  opened by name or reported Missing. Rescan lists on the spot and every open instance takes
+  the new list. earshot's Engine is made at first use, not in the constructor.
+- **Constructors**: 0.076 ms for the process's first, 0.012 ms later, 0 lists
+  (`--construct`, seven instances of both plugins). Against v0.1.1's code `--construct`
+  fails: 5 lists in five constructors (the first 34 ms on the scripted 30 ms list, the later
+  four's slowest 40.6 ms), and nothing made the log folder at InitGL (the v0.1.2 sweep ran
+  the new checks against v0.1.1's code; `--initstate`, `--state`, `--alpha` and the software
+  `--worstframe` fail there too).
+- **What InitGL writes.** Outside Resolume the plugins write nothing at load but the log
+  folder at the first InitGL. Inside Arena or Avenue the first InitGL also installs the
+  bundled presets (`source/ArenaPresets.cpp`; the browser demo skips it under
+  `__EMSCRIPTEN__`). Don't write "touches no disk" without "outside Resolume".
+- **`--scan`** does to both built bundles what Arena's scan does: six scans, 0 failed calls,
+  0 images still loaded after dlclose, the slowest dlclose 0.14 ms.
+- **The governor** (`Eidophone.h`): GL_TIME_ELAPSED around the substeps, read back only once
+  available, gives a cost per grain texel-substep, the median of the last three readings, so
+  one slow frame on a real GPU cannot throttle it. A frame runs at most the 1/60 s budget's
+  worth at Amount's grains, never fewer than one, and until a reading exists at most 8
+  substeps' worth at 65,536 grains. A frame in which the host has its own TIME_ELAPSED query
+  open is not timed. On the software renderer `--worstframe` was 2680 ms a frame on v0.1.1's
+  code; on this GPU the slowest frame is 2 ms, at most 2 substeps.
+- **Known cost, not fixed:** the first use of each Shape/Material pair in a process builds
+  its mode table on the GL thread, an 84–245 ms stall on the GPU; later changes ~50 ms.
+
+## Arena presets (v0.1.2)
+
+Resolume's own preset menu has five for SW Eidophone (Brass Disc, Lycopodium Heaps, Fine
+Steel Lace, Off-Centre Drive, Restless Sand) and four for SW Eido Over (Sand on the Clip,
+Gold Dust, Steel Lace, Restless Brass). There is no Preset control, so all nine are
+Arena-only. `keep` (left alone): Device, Audio, Clarity, Bin Law, View, and on the Over Mix
+and Arena's Opacity. Rescan and Pour are events, never set. Flash survey (the fleet's
+flashcheck rule, measured for every preset): 0 transitions a second per third-of-frame window
+and full-field.
+
+- **Workflow**: edit `presets/arena.json` (host 0..1 values; options by name), then run
+  `python3 arena_presets.py build <repo>` from
+  `~/Projects/infrastructure/stoatworks-backend/resolume-presets` to write
+  `presets/arena/**.xml`. `cmake/ArenaPresets.cmake` compiles them in; the first InitGL inside
+  Arena or Avenue writes them to `Documents/Resolume <Edition>/Presets/<Sources|Video
+  Effects>/<SW Name>/`, replacing only a file it wrote and nobody edited;
+  `STOATWORKS_ARENA_PRESETS=off` stops it. verify.sh's "Arena presets" step runs `build .
+  --check` and fails on stale XML. `arena_presets.py harvest` re-reads the control list from a
+  running Arena into `presets/arena-schema.json`.
+- **In Arena 7.29 on the Mac** (2026-12-05), over its REST API: both loaded, every preset
+  listed and recalled exactly, each drawn as a still on a test picture (no sound, so the sand
+  lay evenly). No more than that. Windows: WINDOWS_PENDING.
+
 ## Would this hold on another rasteriser, at another raster?
 
 Every GL check runs at 1280×720 and 320×180 on this Mac's GPU. All fourteen GL checks
 passed on Apple's software renderer at 320×180 on 2026-11-16 (7 min 45 s in all; `--resize`
 and `--freeze` about two minutes each), with the same grain numbers as the GPU's; verify
-reruns `state threshold hop splat alpha redraw clock` there every time.
+reruns `state threshold hop splat alpha redraw clock initstate governor worstframe` there
+every time (v0.1.2: 30 checks). The governor is off in those runs except `--governor` and
+`--worstframe` (on, it would hold them to one substep a frame); there a substep costs
+7–18 ms.
 
 - `--modes`, `--circle`, `--plate`, `--audio`, `--names`, `--cues`: no GL, double.
 - `--threshold`: exact by construction (a branch on the shader's own a²), checked against a
@@ -367,10 +458,11 @@ v0.1.1 added are marked.
 No natural wrong model for `--redraw`, `--clock`, `--resize`, `--state` or `--names`;
 a mutant covers the clock.
 
-`tools/mutate.sh`: 29 one-character mutants of the shipped code, built once into a pristine
+`tools/mutate.sh`: 32 one-character mutants of the shipped code, built once into a pristine
 tree, each copied and rebuilt arm64-only, run at 320×180 under a 300 s alarm (a timeout counts
 as caught). All 26 caught on 2026-11-16; all 29 on 2026-11-19 (the three host-rate mutants
-added for v0.1.1).
+added for v0.1.1); all 32 on 2026-12-05 (three added for v0.1.2: the shadow, the governor,
+the first InitGL's list).
 
 | file | the mutant | caught by |
 | --- | --- | --- |
@@ -388,6 +480,8 @@ added for v0.1.1).
 | Eidophone.cpp | the grains drawn 1.5× wide of where they are | `--splat` |
 | Shaders.cpp | the sand's cover read from the powder's channel | `--alpha` |
 | Shaders.cpp | the sand laid over the clip's alpha with + c | `--alpha` |
+| Shaders.cpp | the grains' shadow on the clip 0.55 deep (v0.1.2) | `--alpha` |
+| Eidophone.cpp | the substep cap from budget × cost, not budget / cost (v0.1.2) | `--governor` |
 | Shaders.cpp | the clip passed through at every Mix | `--alpha` |
 | Shaders.cpp | the cue over the whole plate, not its rim | `--device` |
 | Plate.cpp | the resonator's denominator ω² + ω_d² | `--plate` |
@@ -401,6 +495,7 @@ added for v0.1.1).
 | Audio.cpp | the bins' axis to 0.6 of the host's rate, not its Nyquist (v0.1.1) | `--audio` |
 | Audio.cpp | every host rate refused, the bins left at 48 kHz (v0.1.1) | `--audio` |
 | Eidophone.cpp | the host's rate never handed to earshot (v0.1.1) | `--hostfft` |
+| Audio.cpp | the first InitGL never lists the devices, only Rescan would (v0.1.2) | `--construct` |
 | Audio.cpp | every device opened as the system default | `--device` |
 | Eidophone.cpp | the substep clock keeping what it ran | `--clock` |
 
@@ -495,6 +590,10 @@ grains. One GPU only (an M4 Max); a small GPU or the software renderer is anothe
   (llvmpipe, no sound device) passed the fleet's gate on the release workflow's DLLs (15
   passed, 0 failed, 4 skipped; v0.1.1's release zip the same, 2026-11-19); miniaudio's WASAPI
   backend has never opened a device, and the host-FFT fix has not been seen on Windows.
+  v0.1.2 on Windows: WINDOWS_PENDING.
+- **The first Shape/Material change stalls a frame** (84–245 ms on the GPU, once per pair per
+  process; later ~50 ms): the mode table is built on the GL thread. Known, not fixed in
+  v0.1.2; any fix must keep to the thread traps above.
 
 ## Browser demo
 
@@ -512,8 +611,12 @@ and fountain's.
   FFGLScreenQuad and FFGLUtilities, compiled unmodified by emscripten 6.0.5 at -O3
   (`demo/tools/build-wasm.sh`). The mode solvers, the oscillators, the audio law, the fallback
   and earshot's pitch tracker are that C++, in double. Left out: `SourcePlugin.cpp` and
-  `EffectPlugin.cpp` (the registrations; the glue constructs the plugin itself). The script
-  fails if a `source/*.cpp` or an earshot `src/*.cpp` it doesn't list appears.
+  `EffectPlugin.cpp` (the registrations; the glue constructs the plugin itself), and from
+  v0.1.2 `ArenaPresets.cpp` (the page has no preset folder; `Eidophone.cpp` skips the
+  install under `__EMSCRIPTEN__`, and `check_shaders.py` counts it with the registrations as not compiled). The
+  script fails if a `source/*.cpp` or an earshot `src/*.cpp` it doesn't list appears. The
+  wasm was rebuilt for v0.1.2. The substep governor is off on the page: OpenGL ES (WebGL2) has
+  no TIME_ELAPSED queries, and the plugin doesn't ask for them there.
 - **What is the page's**: `demo/wasm/glue.cpp` plays the host (constructs the source or the
   Over, reads their declarations back through the SDK so the panel is built from them,
   forwards SetFloatParameter, SetTime, the Audio buffer's elements and ProcessOpenGL as
@@ -579,7 +682,7 @@ and fountain's.
   `shaders::kMaxModes`), nothing undeclared set; edtest's `sine()` and `defaultToneHz()`, its
   four `--bins` lines, its clock preset, feed lead and tone level in the glue; no served file
   naming a device API; the hashes of every input the .wasm was built from
-  (`demo/wasm/inputs.sha256`, 68 files) and the SDK pin. A one-character shader change and a
+  (`demo/wasm/inputs.sha256`, 69 files at v0.1.2) and the SDK pin. A one-character shader change and a
   one-byte change to `source/Plate.cpp` each fail it. Any change under `source/` or
   `external/earshot/` needs `demo/tools/build-wasm.sh` rerun and its outputs committed (mode
   644).
@@ -642,9 +745,10 @@ and fountain's.
   note at a time; the hop, the powder current and the damping are assumptions; no sand off
   the edge, no angle of repose, no collisions); GL is emscripten's WebGL2 with five shimmed
   entry points and the kit's GLSL port; WebAssembly has no fused multiply-add and musl's libm;
-  the clip is the kit's and premultiplied, so the kit's alpha clip is left out, and the
-  Over's partly transparent rim in Fit shows a little brighter on the page's canvas; the
-  About block is off the panel; the flash survey found nothing over the line; nothing is measured, and the plugin has never been in
+  the clip is the kit's, premultiplied, and the page's canvas takes premultiplied colour, as
+  Resolume hands an effect its clip and reads what it returns (from v0.1.2 the Over takes and
+  returns premultiplied colour, so v0.1.1's brighter rim in Fit on the page is gone; the
+  page's own clips are still all opaque); the About block is off the panel; the flash survey found nothing over the line; nothing is measured, and the plugin has never been in
   Resolume or opened a device.
 - **Traps hit**: the FFGLFBO format trap above (WebGL2's INVALID_OPERATION on RG32F/RG16F with
   GL_RGBA); GL_PROGRAM_POINT_SIZE is an INVALID_ENUM in WebGL2 and GLState saves and restores
